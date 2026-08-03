@@ -1,0 +1,420 @@
+# 2026 餐厅 3D 清洁赛项的唯一任务路线配置。
+#
+# 比赛坐标统一使用物理场地坐标系：左下角为 (0, 0)，向右为 +x，向上为 +y。
+# 节点在发送 move_base 目标前，将这些坐标转换到当前 SLAM/AMCL 的 map 坐标系。
+#
+# ==================== 配置结构总览 ====================
+# 本文件按“运行与坐标 -> 运动控制 -> 路线 -> 定位与时限 -> footprint”分层。
+# 两套运动策略的全部专用参数只保存在 motion_control/modes 下；共享的到站复核和失败恢复
+# 只保存在 motion_control/common 下。route_points 只引用模式名，不复制速度、增益或安全门限。
+# 每个路线点必须单独填写 position_tolerance_m 和 yaw_tolerance_deg；起点容差也直接写在第一行，
+# 不再另存一套全局起点/动作点容差。
+#
+# 当前正式地图为 upros_navigation/maps/restaurant_2026.yaml，由赛场尺寸配置生成，分辨率 0.01m/格。
+# 该图的 map 与 field 坐标重合，但仍须在 RViz 中复核实时雷达与实物边缘。
+# field -> map 变换只从与地图哈希绑定的同名 .field.yaml 加载；
+# 必须在 RViz 中复核雷达与墙体、全部作业位姿后才能使用 confirm_route:=true 启动。
+# 路线未现场确认时保持 false；启动脚本的 --confirm-route 会在当前进程中显式覆盖它。
+route_confirmed: false
+# false 表示预检后等待开始服务；正式比赛不要改成 true，避免 launch 后自行行驶。
+auto_start: true
+
+# 物理场地尺寸，单位 m；修改这两个数不会自动缩放地图或路线坐标。
+field_size_x_m: 3.0
+field_size_y_m: 3.0
+
+# ==================== 五个物品基准点 ====================
+# 这里记录物品或垃圾桶中心的 field 坐标，不是机器人停车坐标。
+# cup1/cup2 分别是南侧（近端）/北侧（远端）餐具；trash1/trash2 分别是
+# 北侧（远端）/南侧（近端）垃圾；bin 是垃圾桶中心。
+# 修改其中一个基准点后，所有引用它的准备点和动作点会一起平移。
+# 即使所有 do 点都使用绝对 x/y，这五个任务基准仍用于机械臂停车误差补偿和垃圾桶区域接近。
+# do 不要求使用对应停车 ref；可用 task_ref 明确任务对象，省略时选择最近的同类基准点。
+reference_points:
+  cup1:   {x: 1.26, y: 1.83}
+  cup2:   {x: 1.26, y: 2.07}
+  trash1: {x: 1.12, y: 2.08}
+  trash2: {x: 1.12, y: 1.82}
+  bin:    {x: 1.5, y: 1.95}
+
+# ==================== 两套运动模式 ====================
+# motion_mode 写在“目标点”上，表示从当前位置进入该点的运动方式：
+#   normal_navigation  交给 move_base + TEB 做全局/局部规划，适合普通长段、绕障和顺滑曲线。
+#   precision_approach 固定执行“原地转向 -> 只前进的直线 -> 原地对准最终 yaw”，不允许把倒车当作正常进场方案；适用于无需绕障、已确认整段直线可通行的进场段。
+# 未写 motion_mode 的路线点统一使用 default_mode。
+# precision_approach 不按距离拒绝，但无论长短都没有绕障规划能力；静态 footprint 和运行中实时安全门禁仍会检查整段。TEB 的完整普通导航参数仍集中在 upros_navigation/config/planner/teb_local_planner_params.yaml，本树只保存本任务对动作点的限速。
+#
+# -------------------- motion_control 调试方法 --------------------
+# 1. 每次只改一个参数，建议按当前值的 10%~20% 小步调整；同一路段、同一起姿至少重复 3 次。
+#    先调 rotation，再调 translation 速度，随后调直行航向修正，最后才根据日志处理超时。
+#    safety 是故障门禁，不是让车“更好走”的性能旋钮；没有 bag/CSV 证据不要放宽。
+# 2. 每次正常停止后查看 logs/restaurant_2026_runs/<run_id>/：
+#    - metadata.yaml：确认本次实际加载的 motion_control 和每段 motion_mode。
+#    - events.csv：按 NAV_START -> PRECISION_PHASE_START/END -> NAV_END 判断失败阶段。
+#    - trajectory.csv：对照 field 位姿、cmd_linear_x_mps、cmd_angular_z_rps。
+#    - navigation_diagnostics.bag：判断是命令、底盘死区、里程计、AMCL、雷达还是 TF 问题。
+#    精确段应出现 initial_rotation、可选 initial_rotation_refine、forward_translation、
+#    final_rotation；事件中的 commanded_reverse=false 只证明本控制器未命令倒车。
+# 3. 常见症状的第一检查项：
+#    - 有角速度命令但车不转：先看 min_angular_speed_rps 是否低于实车死区。
+#    - 转向越过目标或左右抖：先降 min_angular_speed_rps / proportional_gain，再看加速度。
+#    - 有线速度命令但车不走：先看 min_linear_speed_mps 是否低于实车死区。
+#    - 直行冲过目标：先降 min_linear_speed_mps，再降 proportional_gain / max_linear_speed_mps；
+#      不要靠增大 completion_tolerance_m 掩盖冲过目标。
+#    - 直行呈 S 形：先降 heading_gain；只有修正已打满才考虑 max_heading_correction_rps。
+#    - safety_stop / odom_invalid / localization_invalid：先查传感器和 TF，禁止先放宽门限。
+#    - bounded_timeout：先确认车一直有进展且没有打滑/卡住，才能增加对应 timeout。
+motion_control:
+  default_mode: normal_navigation
+
+  # 两种执行器共用的到站复核与有界恢复。
+  common:
+    action_arrival:
+      # [s，程序允许 0~2] 带 do 的动作点到站后保持零速的稳定时间，再刷新/复核定位。
+      # 增大：给底盘惯性、雷达和 AMCL 更多稳定时间，但每个动作点都会更慢。
+      # 减小：更快进入复核；若刚停车时位姿还漂，容易触发无意义的同点重试。
+      settle_s: 0.5
+
+      # [次，程序允许 1~10] 到站后请求 /request_nomotion_update 的次数。
+      # 增大：可多给 AMCL 几次静止更新机会，但不修复错误地图、坏雷达或错误初始位姿。
+      localization_refresh_count: 3
+
+      # [s，程序允许 0.2~5] 上述全部静止更新共用的总等待上限，不是单次上限。
+      # 增大：允许低频/繁忙系统完成请求；减小：更快报错。增加 refresh_count 时要核对本上限。
+      localization_refresh_timeout_s: 1.5
+
+      # [次，程序允许 0~5] 首次最终姿态复核“仅略超点位容差”后，重走同一目标的额外次数。
+      # 0=不做同点精调，直接交给通用失败恢复；增大可提高偶发误差的成功率，也会重复耗时。
+      # 它不处理传感器失效、碰撞门禁或明显跑偏；不要用高重试数掩盖控制振荡。
+      same_point_retries: 2
+
+    failure_recovery:
+      # 以下参数只在正常执行已经失败后介入，不属于 precision_approach 的正常进场动作。
+      # 因此日志中出现 NAV_RECOVERY_BACKOFF，说明前面的失败原因仍需查清，不能把倒车视为成功策略。
+
+      # [次，程序允许 0~5] 第一次正常尝试不计入；失败后刷新定位/代价地图并重试同一目标。
+      # 0=跳过同目标恢复；增大适合偶发代价地图脏数据，不适合永久无路或错误目标。
+      same_goal_retries: 1
+
+      # [轮，程序允许 0~5] 同目标仍失败后的回退恢复轮数。
+      # 完整任务每轮可先尝试一次受保护短退，再用 move_base 返回更早成功点并重新接近；
+      # navigation-only 不发布该直接短退，只尝试返回早先路线点。0=完全禁用这一级恢复。
+      # 增大只会给故障更多绕行机会，也可能显著增加路程和倒车次数。
+      backtrack_cycles: 2
+
+      # [个点，程序允许 1~8] 每轮最多向路线前方历史中搜索多少个已成功点作为回退锚点。
+      # 增大：更可能找到可达锚点，但车可能退得更远；减小：恢复更局部、失败也更快。
+      # 这是“路线点数量”而不是米，实际距离取决于 route_points。
+      max_backtrack_points: 3
+
+      # [m，程序允许 0.02~0.20] 完整任务故障恢复时一次受保护直退的目标距离。
+      # 增大：更可能脱离局部卡死，也增加后方碰撞风险和时间；减小：更保守但可能不足以脱困。
+      # 仅用于 NAV_RECOVERY_BACKOFF；精确进场本身仍然只前进。不要为“想少倒车”把它设成极小值
+      # 来代替排查正常路径，若要禁用整级回退应调 backtrack_cycles。
+      backoff_distance_m: 0.08
+
+      # [m/s，程序允许 0.03~0.10] 上述受保护短退的速度上限。
+      # 增大只会让故障短退更快，不会让普通 TEB 少倒车；后向雷达/地图门禁仍一直生效。
+      # 若底盘低速不动，需用 bag 对照 /cmd_vel 与 odom 确认死区后再小幅提高。
+      backoff_speed_mps: 0.06
+
+      # [s，程序允许 0.2~3] 恢复时清代价地图后，等待新雷达及内部代价层处理的总上限。
+      # 正常链至少需要收到一帧新 scan，并再留约 0.35s 给 costmap；太小会稳定超时。
+      # 增大只适用于“新数据确实晚到”；若 scan 断流、定位不健康或清图服务失败则无效。
+      refresh_timeout_s: 1.2
+
+  modes:
+    normal_navigation:
+      # 固定执行器标识，不是可调项；程序只接受 move_base。
+      executor: move_base
+
+      # [s，程序允许 1~120] 每个普通 move_base 目标的独立时限，整条路线时限另行配置。
+      # 增大：允许真实可行但较长/拥堵的规划继续；减小：更快进入恢复。
+      # 若 move_base 已 ABORTED、原地振荡或无路径，单纯延长只会浪费时间。
+      goal_timeout_s: 25.0
+
+      # 只有带 do 且仍使用 normal_navigation 的点才覆盖为这组 TEB 末段限速；
+      # 普通过渡点继续使用 TEB YAML 的默认速度。
+      action_limits:
+        # [m/s，程序允许 0.02~0.25] 普通模式动作点进场的正向速度上限。
+        # 增大更快但停车误差/雷达畸变可能变大；减小更稳但太低会进入底盘死区或超时。
+        max_linear_speed_mps: 0.1
+
+        # [m/s，程序允许 0.02~0.12] 普通模式动作点进场的倒车速度上限，只限制“多快”。
+        # 它不会改变 TEB 选择倒车的代价；盲目减小可能让已选中的倒车轨迹更慢甚至卡住。
+        # 普通导航是否偏好前进由 teb_local_planner_params.yaml 中
+        # allow_init_with_backwards_motion / weight_kinematics_forward_drive 决定；
+        # 要绝对禁止末段倒车，应把该目标切到满足条件的 precision_approach。
+        max_reverse_speed_mps: 0.05
+
+        # [rad/s，程序允许 0.05~0.60] 普通模式动作点进场的角速度上限。
+        # 增大转向更快、曲线更紧，也更易过冲和拉斜雷达；减小更柔和但可能来不及收敛。
+        max_angular_speed_rps: 0.3
+
+      # 普通 move_base 目标远处仍使用 TEB 正式默认速度；进入目标最后 0.30m
+      # 后只收紧速度上限，让现有规划器重新优化末段轨迹，不叠加第二套 PID。
+      # 带 do 的点会再与上面的 action_limits 取更保守值。
+      approach_limits:
+        slowdown_distance_m: 0.3
+        max_linear_speed_mps: 0.1
+        max_reverse_speed_mps: 0.08
+        max_angular_speed_rps: 0.3
+
+    precision_approach:
+      # 固定执行器标识，不是可调项；程序只接受 rotate_straight_rotate。
+      executor: rotate_straight_rotate
+
+      # [Hz，程序允许 5~100] 直控循环、门禁检查和速度斜坡的更新频率。
+      # 增大：命令/停车检查更密，但不会提高约 10Hz 雷达或定位的真实数据率，并增加 CPU。
+      # 减小：反应更慢、单周期速度变化更大。通常固定 20Hz，不作为第一调参项。
+      control_frequency_hz: 20.0
+
+      rotation:
+        # [1/s，程序允许 0.1~10] P 控制：请求角速度 = 增益 × 航向误差(rad)，再受上下限约束。
+        # 增大：小误差时也转得更积极、收敛快，但更容易越过目标/左右振荡。
+        # 减小：更柔和但可能在摩擦死区附近拖慢。远离目标且已顶到 max 时，继续增大无效果。
+        proportional_gain: 1.8
+
+        # [rad/s，程序允许 0.02~0.50] 当误差大于 2×tolerance 时使用的最低原地转速。
+        # 增大：更容易跨过电机静摩擦死区；过大则末端点动、越界和左右抖动更明显。
+        # 减小：更细腻，但 /cmd_vel 有值而 odom 不变说明已经低于实车死区。
+        min_angular_speed_rps: 0.2
+
+        # [rad/s，程序允许 0.05~1.00] 大航向误差时的原地转速上限。
+        # 增大：大角度掉头更快；减小：扫描畸变和惯性更小。小误差未触顶时改它没有效果。
+        max_angular_speed_rps: 0.5
+
+        # [rad/s²，程序允许 0.05~5.00] 角速度上升和制动的最大斜率。
+        # 增大：起停更利落但冲击/过冲更大；减小：更丝滑但制动距离和阶段耗时增加。
+        max_angular_accel_rps2: 1
+
+        # [deg，程序允许 0.5~15] 初始转向的控制器门限；最终固定航向会取本值与该点
+        # yaw_tolerance_deg 中较大者，已经满足该点允许角差就不会继续原地细磨。
+        # 增大：更容易结束但角度较粗；减小：更准，也更易受 AMCL 噪声/底盘死区影响而振荡。
+        # 建议不大于目标点 yaw_tolerance_deg；不要用它掩盖转向过冲。
+        tolerance_deg: 2.0
+
+        # [s，程序允许 0~2] 角速度已降到零且航向仍在 tolerance 内的连续保持时间。
+        # 增大：过滤短暂进入容差的假成功；减小：阶段切换更快但可能带着余振开始直行。
+        settle_s: 0.20
+
+        # [s，程序允许 1~30] 每次旋转的最短保护时间。大角度会根据实际角差、max 速度、
+        # 加速度、停车和调度余量自动延长；因此 170° 不再被不可能完成的固定 8s 截断。
+        # 小角度落入底盘死区时程序会逐级提高有效最低转速，并在日志写 DEADZONE_BOOST。
+        timeout_s: 8.0
+
+      translation:
+        # [1/s，程序允许 0.1~10] P 控制：请求线速度 = 增益 × 剩余前向距离(m)，
+        # 再夹在 min/max 之间。增大：维持高速更久、接近目标才降速；过大会冲过目标。
+        # 减小：更早减速、更稳，但段长稍大时会变慢。若速度已顶到 max，继续增大无效果。
+        proportional_gain: 1
+
+        # [m/s，程序允许 0.005~0.10] 未进入 completion_tolerance 时的最低正向速度。
+        # 增大：跨过直行死区并缩短时间；过大会成为末端冲过目标的主要原因。
+        # 减小：末端更细，但 /cmd_vel 为正而 odom 无前进时说明低于实车死区。
+        min_linear_speed_mps: 0.02
+
+        # [m/s，程序允许 0.02~0.25] 精确直线段最高正向速度。
+        # 增大更快但制动余量、定位噪声和障碍反应压力增大；减小更稳但可能触发时限。
+        max_linear_speed_mps: 0.2
+
+        # [m/s²，程序允许 0.02~1.00] 每周期同时限制线速度上升和下降的斜率。
+        # 增大：起停更利落但冲击/过冲更大；减小：更丝滑，但短段和制动需要更久。
+        max_linear_accel_mps2: 0.16
+
+        # [1/s，程序允许 0.1~10] 直行时角速度修正 = 增益 × 航向误差(rad)。
+        # 增大：更快拉回目标方向，但容易左右来回形成 S 形；减小：更平滑但抗偏能力下降。
+        heading_gain: 1.8
+
+        # [rad/s，程序允许 0.02~0.60] 上述直行微转修正的绝对上限。
+        # 增大允许更急的曲线修正，也更可能破坏“笔直进场”；减小限制摆动但大偏差拉不回来。
+        # 只有日志显示修正长期打满且 heading_gain 合理时才增加。
+        max_heading_correction_rps: 0.18
+
+        # 直行时航向或横向偏离超过门限立即停车，不用倒车“修路径”。
+        # [deg，程序允许 2~45] 实时车头相对直线路径方向的硬停止门限。
+        # 增大不是“更会纠偏”，只是在更歪时仍允许前进；减小更保守但可能被噪声误停。
+        # 触发 heading_error_deg 时先查初转、轮差、打滑和 odom/AMCL，禁止直接放宽。
+        heading_abort_deg: 12.0
+
+        # [m，程序允许 0.01~0.15] odom 与 map 任一侧向偏移超过本值就硬停止。
+        # 增大容忍更大跑偏但削弱走廊/抓取精度；减小更严格，也更容易被定位噪声触发。
+        # 这是安全门限，不是目标允许误差；不要用它调最终停车点。
+        lateral_abort_m: 0.04
+
+        # [m，程序允许 0.005~0.05] 精确直行控制器的内部最小门限；真实到点判定取本值与
+        # 当前 route point 的 position_tolerance_m 中较大者，RViz 已进入点位容差就会停车。
+        # 增大：更早停车、精度变差；减小：更靠近目标，但更易受死区/惯性影响而冲过。
+        # 应不大于该 route point 的 position_tolerance_m；冲过目标先调最低速度和 P 增益。
+        completion_tolerance_m: 0.015
+
+        # 直行阶段时限公式：
+        #   allowed_s = 距离 / max_linear_speed_mps × timeout_scale + timeout_margin_s
+        # [倍数，程序允许 1~5] 覆盖加速、减速和低于最高速行驶所需的比例余量。
+        # 增大允许正常慢行更久；减小更快判定无进展。不能用来掩盖电机不动或障碍。
+        timeout_scale: 2.0
+
+        # [s，程序允许 0.2~5] 上述公式的固定起停/调度余量，对很短的段影响最大。
+        # 增大可容纳起步死区和系统抖动；若每次都很快完成，过大只会延迟真正故障的退出。
+        timeout_margin_s: 1.0
+
+      safety:
+        # 以下门限任何一项失败都会先发零速再退出精确段。调试时按 events.csv 的 reason
+        # 对照 bag；只有证明传感器健康、正常数据确实越过当前门限时，才允许小幅调整。
+
+        # [s，程序允许 0.05~1.00] 最近一帧 /scan_filtered 的最大接收年龄。
+        # 增大可容忍调度抖动，却会延长雷达断流后的盲行窗口；减小停车更快但易误报。
+        # 先从 bag 统计正常/最坏 scan 间隔，门限应留合理抖动余量而不是越大越稳。
+        scan_stale_timeout_s: 0.30
+
+        # [s，程序允许 0.05~1.50] odom_combined TF/位姿允许的最大年龄。
+        # 增大容忍延迟但可能使用旧里程计；减小更及时，也可能在 CPU 抖动时误停。
+        odom_stale_timeout_s: 0.50
+
+        # [m/控制周期，程序允许 0.02~0.20] 相邻直控循环 odom 平移突跳门限。
+        # 它检测 TF/里程计异常，不是允许的总行驶距离。增大会隐藏跳变，减小会误伤低频更新。
+        # 调整前必须结合 control_frequency_hz 和 bag 中 odom 的真实更新时间/最大单步变化。
+        odom_jump_threshold_m: 0.08
+
+        # [deg/控制周期，程序允许 2~90] 相邻直控循环 odom 航向突跳门限。
+        # 增大可掩盖错误 TF；减小可能把低频 odom 的正常批量更新当故障。处理方法同上。
+        odom_yaw_jump_threshold_deg: 20.0
+
+        # 启动直行前按此间隔，用完整圆形 footprint 扫描整条静态地图直线路径。
+        # [m，程序允许 0.005~0.05] 越小采样越密、越不易跨过薄障碍，但 CPU 更高；
+        # 越大更快但可能漏掉窄占据格。正式地图为 0.01m/格，通常保持 0.01 或更小。
+        static_path_step_m: 0.01
+
+        # 运行时雷达扫掠圆的前视距离=max(当前速度*时间，最小前视距离)。
+        # [s，程序允许 0.1~2.0] 速度相关的雷达前视时间。增大更早停车、更保守；
+        # 减小允许更靠近障碍才停。它不是超时参数，不能用于解决传感器陈旧。
+        forward_lookahead_time_s: 0.50
+
+        # [m，程序允许 0~0.10] 低速时仍检查的最小前视长度。
+        # 增大能覆盖低速刹停距离但可能在目标附近被邻近物体挡住；减小则低速保护更短。
+        forward_lookahead_min_m: 0.02
+
+        # 在全局 footprint 安全余量之外再增加的直控专用余量；0 表示不重复扩大。
+        # [m，程序允许 0~0.05] 增大使静态路径和实时雷达扫掠圆同时更保守；
+        # 减小只能去掉“额外”余量，robot_radius 和全局 safety_margin 仍然存在。
+        # 因误报调它之前，先确认地图、雷达外参和 footprint 是否正确。
+        extra_clearance_m: 0.00
+
+        # [m，程序允许 0.3~5.0] 只使用该距离内的有效雷达点做扫掠碰撞与点数健康检查。
+        # 它不是前视停止距离；真正扫掠长度由上面两个 lookahead 参数决定。
+        # 增大可计入更多远点、减少“有效点不足”，也可能掩盖近场无回波；减小反之。
+        scan_range_m: 1.0
+
+        # [个/帧，程序允许 5~100] scan_range_m 内至少要有多少个有限、量程合法的点。
+        # 增大要求更充分的雷达覆盖但易在空旷/遮挡场景误停；减小会削弱断流/稀疏帧识别。
+        # 它不改变障碍距离；出现 valid scan points 错误时先查原始/过滤 scan 和 TF。
+        minimum_valid_scan_points: 10
+
+# ==================== 顺序路线与相对停车点 ====================
+# 绝对坐标扩展格式：
+#   - {x: 1.20, y: 1.30, yaw_deg: 90, position_tolerance_m: 0.05, yaw_tolerance_deg: 10}
+# 相对基准点扩展格式：
+#   - {ref: cup1, dx: 0, dy: -0.305, yaw_deg: 90, position_tolerance_m: 0.025,
+#      yaw_tolerance_deg: 3, timeout_s: 25, do: collect_cup, task_ref: cup1,
+#      label: "示例"}
+# 上例实际停车坐标为 (cup1.x, cup1.y-0.305)。x/y 与 ref/dx/dy 不能混写。
+#
+# 每行各项的含义：
+#   x、y      绝对格式必填，底盘 base_footprint 中心的 field 坐标，单位 m。
+#   ref       相对格式必填，只能是 cup1、cup2、trash1、trash2、bin；只决定停车坐标。
+#   dx、dy    相对格式可选，分别是场地 +x（向右）和 +y（向上）偏移，省略为 0m。
+#   yaw_deg   可选，到点车头方向，单位 °，范围 0~360；360 与 0 等价。
+#             0=向右，90=向上，180=向左，270=向下；起点和带 do 的点必须填写。
+#             collect_cup/pick_trash 视觉成功时，本项只作无视觉回退和进出方向；
+#             视觉会按物体中心移动底盘，不会把二维码姿态角交给机械臂。
+#   position_tolerance_m  必填；机器人中心离目标不超过此距离即可接受，单位 m。
+#   yaw_tolerance_deg     必填；普通导航及视觉不可用时的航向接受范围，单位 °。
+#                         视觉成功时由 4mm 左右/前后中心窗口独立验收，不使用本项。
+#   label     可选，RViz/日志中的中文名称；省略后自动使用 point_序号。
+#   do        可选，到点后执行的高层任务；与本行是否写 ref、写哪个 ref 相互独立。
+#             省略时只导航经过该点，不调用机械臂。
+#   task_ref  可选，只在填写 do 时使用，明确本次任务操作哪个物体基准点：
+#             collect_cup 可写 cup1/cup2，pick_trash 可写 trash1/trash2，
+#             drop_trash 只能写 bin。省略时按解析后的停车坐标选择最近的同类物体。
+#             task_ref 不改变停车坐标；例如 ref: bin 与 task_ref: cup2 可以同时使用。
+#   pause_s   可选，完成导航和 do 后额外停车的秒数，必须不小于 0；省略为 0。
+#   motion_mode 可选，表示“进入本点”的运动模式；省略时使用 normal_navigation。
+#
+# do 目前只支持 3 个机械臂高层指令（不是单关节原始舵机命令）：
+#   collect_cup  到点后按机械臂 YAML 直接抓杯、倾倒、收纳并折叠。
+#   pick_trash   到点后按机械臂 YAML 直接抓垃圾并抬到搬运姿态；随后必须先 drop_trash。
+#   drop_trash   把当前夹持的垃圾移到车前垃圾桶投放姿态，松爪并折叠机械臂。
+# 完整与仅导航模式都不限制 do 的数量和顺序；可只跑一个任务、重复任务或临时调换
+# 顺序。完整模式会按 task_ref（或最近同类物体推断结果）执行；仅导航只停车模拟。
+# 状态机在没有垃圾时遇到 drop_trash 会跳过，在仍携带垃圾时再次遇到 pick_trash
+# 也会跳过，不会用预检阶段的固定业务流程阻止启动。
+#
+# 第一行是起点，必须填写 yaw_deg、不得配置 do；该行的两个容差直接用于启动定位检查。
+# 从第二行起，每增加一行就增加一个顺序目标；同坐标点可用于增加停顿或动作。
+# 短列表格式无法逐点填写两个容差，现已禁用。下列坐标保持车上正式工作空间最新跑通值，
+# 不读取或依赖 restaurant_2026_ws_copy。
+route_points:
+  - {x: 2.7, y: 0.4, yaw_deg: 180, position_tolerance_m: 0.30, yaw_tolerance_deg: 20, label: "1.1"}
+  - {x: 1, y: 0.4, yaw_deg: 180, position_tolerance_m: 0.06, yaw_tolerance_deg: 15, label: "1.2"}
+  - {x: 0.6, y: 0.8, yaw_deg: 90, position_tolerance_m: 0.06, yaw_tolerance_deg: 15, label: "1.3"}
+
+  - {x: 1.19, y: 1.33, yaw_deg: 90, position_tolerance_m: 0.04, yaw_tolerance_deg: 8, label: "2.1"}
+  - {x: 1.19, y: 1.60 , yaw_deg: 75, position_tolerance_m: 0.025, yaw_tolerance_deg: 3, motion_mode: precision_approach, do: collect_cup, label: "2.2"}
+
+  - {x: 1.19, y: 1.50 , yaw_deg: 105, position_tolerance_m: 0.025, yaw_tolerance_deg: 3, motion_mode: precision_approach, do: pick_trash, label: "3.1"}
+  - {ref: bin, dx: 0, dy: -0.45, yaw_deg: 90, position_tolerance_m: 0.04, yaw_tolerance_deg: 5, motion_mode: precision_approach, label: "3.2"}
+  - {ref: bin, dx: 0, dy: -0.33, yaw_deg: 90, position_tolerance_m: 0.025, yaw_tolerance_deg: 5, motion_mode: precision_approach, do: drop_trash, label: "3.3"}
+
+  - {x: 2.1, y: 1.8, yaw_deg: 45, position_tolerance_m: 0.1, yaw_tolerance_deg: 30, label: "4.1"}
+  - {x: 2.1, y: 2.1, yaw_deg: 135, position_tolerance_m: 0.1, yaw_tolerance_deg: 30, label: "4.2"}
+
+  - {x: 1.19, y: 2.57, yaw_deg: 180, position_tolerance_m: 0.06, yaw_tolerance_deg: 20, label: "5.1"}
+  - {x: 1.19, y: 2.38, yaw_deg: 285, position_tolerance_m: 0.025, yaw_tolerance_deg: 3,  motion_mode: precision_approach, do: collect_cup, label: "5.2"}
+
+  - {x: 1.19, y: 2.40, yaw_deg: 255, position_tolerance_m: 0.025, yaw_tolerance_deg: 3, motion_mode: precision_approach, do: pick_trash, label: "6.1"}
+  - {ref: bin, dx: 0, dy: 0.45, yaw_deg: 270, position_tolerance_m: 0.04, yaw_tolerance_deg: 5, motion_mode: precision_approach, label: "6.2"}
+  - {ref: bin, dx: 0, dy: 0.33, yaw_deg: 270, position_tolerance_m: 0.025, yaw_tolerance_deg: 5, motion_mode: precision_approach, do: drop_trash, label: "6.3"}
+
+  - {x: 0.6, y: 2.28, yaw_deg: 270, position_tolerance_m: 0.1, yaw_tolerance_deg: 20, motion_mode: precision_approach, label: "7.1"}
+  - {x: 0.6, y: 0.8, yaw_deg: 270, position_tolerance_m: 0.1, yaw_tolerance_deg: 20, motion_mode: precision_approach, label: "7.2"}
+  - {x: 1.0, y: 0.4, yaw_deg: 0, position_tolerance_m: 0.1, yaw_tolerance_deg: 15, label: "7.3"}
+  - {x: 2.75, y: 0.4, yaw_deg: 0, position_tolerance_m: 0.06, yaw_tolerance_deg: 15, label: "7.4"}
+
+# ==================== 启动、定位、导航与总时限 ====================
+# 启动时等待 move_base、机械臂服务等依赖的最长时间，单位 s。
+startup_timeout_s: 20.0
+# 等待 /map 首帧的最长时间，单位 s。
+map_timeout_s: 15.0
+# 等待 AMCL 在起点连续收敛的总时间，单位 s。
+localization_timeout_s: 20.0
+# map -> base_footprint TF 的最大允许年龄，单位 s；更旧就停车失败。
+localization_stale_timeout_s: 1.0
+# 相邻的新 AMCL TF 不允许出现瞬时大跳；正常低速运动远低于这两个门槛。
+localization_jump_threshold_m: 0.25
+# 航向跳变门限统一使用度数；45.84° 等价于此前约 0.80rad。
+localization_jump_threshold_deg: 45.84
+# 整条路线（含机械臂动作）的总预算，单位 s；0 表示不限制整条路线总时长。
+# 当前按现场调试要求关闭，程序不会再因累计运行时间中止抓取、回收、投放或返航。
+# 单个导航点和视觉对准仍独立限时；进入 ARM_START 后不再受这些移动预算裁剪。
+# 机械臂 ROS 服务只保留自身故障看门狗和安全门禁，防止服务永久挂起。
+route_timeout_s: 0.0
+# 仅导航模式遇到每个 do 时，用停车代替机械臂动作的时长，单位 s。
+simulated_do_pause_s: 1.0
+
+# ==================== 完整车体目标点离线预检 ====================
+# 目标预检使用与 costmap/TEB 相同的半径 0.15m 圆形车体，并额外保留 1cm
+# 定位/栅格余量。costmap 不增加实体圆外蓝色软圈；TEB 使用实体外 1cm
+# 强避障目标且不再增加第二层软缓冲，三处距离统一便于现场理解和调试。
+# 相邻目标之间由 move_base 按代价地图规划绕障路径，不把坐标连线误当成必须走的直线。
+# 当前只支持 circular，防止任务预检与底层规划器使用不同形状。
+footprint_model: circular
+# 底盘中心到导航折叠姿态最外沿的半径，单位 m。
+footprint_radius_m: 0.15
+# 在真实 footprint 外增加的安全余量，单位 m。
+footprint_safety_margin_m: 0.01
+# 占据栅格值达到该值即视为阻塞；未知栅格也始终视为阻塞。
+occupied_threshold: 50
+
+# reference_points 是物品中心真值；route_points 是机器人停车顺序与相对偏移真值。
+# 不再保留 start_pose、cup_1_goal 或 action 等旧式重复字段；修改点位时只编辑上方列表，
+# 避免 AMCL 初值、完整任务、仅导航、日志和 RViz 读取到不同坐标。

@@ -1,0 +1,66 @@
+<launch>
+  <!-- 只启动底盘定位链和 RViz，不启动 move_base、相机、机械臂或比赛任务。 -->
+  <arg name="map_name"/>
+  <arg name="field_alignment_report_name" default="restaurant_2026.field.yaml"/>
+  <arg name="start_stack" default="true"/>
+  <arg name="start_rviz" default="true"/>
+  <!-- 必须由标定启动脚本根据当前地图、sidecar 和路线第一点计算。 -->
+  <arg name="initial_pose_x"/>
+  <arg name="initial_pose_y"/>
+  <arg name="initial_pose_yaw"/>
+
+  <param name="use_sim_time" value="false"/>
+
+  <group if="$(arg start_stack)">
+    <include file="$(find upros_bringup)/launch/bringup_w2a.launch">
+      <arg name="start_camera" value="false"/>
+      <arg name="start_arm" value="false"/>
+    </include>
+  </group>
+
+  <node pkg="upros_lidar_filter" type="blob_lidar_filter"
+        name="blob_lidar_filter" output="screen">
+    <param name="input_topic" value="/scan"/>
+    <param name="output_topic" value="/scan_filtered"/>
+    <param name="min_range_m" value="0.25"/>
+    <!-- 标定与正式导航必须使用相同的有效量程。 -->
+    <param name="max_range_m" value="4.5"/>
+    <param name="isolation_threshold_m" value="0.05"/>
+    <!-- 固定地图标定与正式导航使用同一套 IMU 逐束旋转补偿和扫描中点语义。 -->
+    <param name="use_scan_midpoint_stamp" value="true"/>
+    <param name="use_imu_rotation_compensation" value="true"/>
+    <param name="imu_topic" value="/imu/data"/>
+    <param name="expected_imu_frame" value="imu_link"/>
+    <param name="imu_yaw_sign" value="1.0"/>
+    <!-- 与正式导航一致：先等 IMU 队列 120ms，再接受至多 80ms 的稀疏插值。 -->
+    <param name="imu_max_gap_s" value="0.08"/>
+    <param name="imu_max_extrapolation_s" value="0.02"/>
+    <param name="imu_scan_wait_timeout_s" value="0.12"/>
+  </node>
+
+  <node name="map_server" pkg="map_server" type="map_server"
+        args="$(find upros_navigation)/maps/$(arg map_name)"/>
+
+  <include file="$(find upros_navigation)/launch/include/amcl.launch.xml">
+    <arg name="initial_pose_x" value="$(arg initial_pose_x)"/>
+    <arg name="initial_pose_y" value="$(arg initial_pose_y)"/>
+    <arg name="initial_pose_yaw" value="$(arg initial_pose_yaw)"/>
+  </include>
+
+  <!-- 固定地图标定只读取与正式导航相同的已验收 sidecar，禁止在线另算第二套 field。 -->
+  <node pkg="restaurant_3d_clean" type="restaurant_field_frame_publisher.py"
+        name="restaurant_field_frame_publisher" output="screen" required="true">
+    <param name="map_file"
+           value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="report_file"
+           value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="alignment_config_file"
+           value="$(find restaurant_3d_clean)/config/field_frame_alignment.yaml"/>
+  </node>
+
+  <node if="$(arg start_rviz)" pkg="rviz" type="rviz" name="rviz"
+        args="--fullscreen -d $(find upros_navigation)/rviz/show.rviz">
+    <!-- Rockchip DRI 驱动在当前桌面会话不可用，固定使用 Mesa 软件渲染。 -->
+    <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
+  </node>
+</launch>

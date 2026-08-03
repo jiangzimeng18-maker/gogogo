@@ -1,0 +1,15 @@
+# 官方 PDF 每个标记的最外黑框共 12 格宽，其中真正参与 AprilTag 位姿估计的
+# 中间 tag36h11 方块为 8 格宽。现场量得最外黑框 0.05m 时，apriltag_ros 的
+# size 必须填写 0.05 * 8 / 12 = 0.0333333333m；直接填写 0.05m 会把距离放大 1.5 倍。
+printed_layout:
+  outer_black_frame_size_m: 0.05
+  total_modules: 12
+  detection_edge_modules: 8
+
+standalone_tags:
+  [
+    { id: 1, size: 0.0333333333 },
+    { id: 2, size: 0.0333333333 }
+  ]
+
+tag_bundles: []

@@ -1,0 +1,11 @@
+<launch>
+    <!-- 导航默认使用完整显示；建图会传入轻量配置并降低 RViz 调度优先级。 -->
+    <arg name="rviz_config" default="$(find upros_navigation)/rviz/show.rviz"/>
+    <arg name="launch_prefix" default=""/>
+    <node name="rviz" pkg="rviz" type="rviz"
+          args="--fullscreen -d $(arg rviz_config)"
+          launch-prefix="$(arg launch_prefix)">
+      <!-- Rockchip DRI 驱动在当前桌面会话不可用，固定使用 Mesa 软件渲染。 -->
+      <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
+    </node>
+</launch>

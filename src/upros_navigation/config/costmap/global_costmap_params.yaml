@@ -1,0 +1,22 @@
+global_costmap:
+  global_frame: map
+  robot_base_frame: base_footprint
+  transform_tolerance: 1
+  update_frequency: 1.0
+  publish_frequency: 1.0
+
+  rolling_window: false
+  # 与正式 1cm 手工地图一致；局部滚动 costmap 仍独立使用 0.025m/格。
+  resolution: 0.01
+
+  plugins:
+    - { name: static_layer, type: "costmap_2d::StaticLayer" }
+    - { name: obstacle_layer, type: "costmap_2d::ObstacleLayer" }
+    - {name: costmap_prohibition_layer, type: "costmap_prohibition_layer_namespace::CostmapProhibitionLayer"} 
+    - { name: inflation_layer, type: "costmap_2d::InflationLayer" }
+
+  # 2026-07-24 实车 A/B：旧静态地图与实时雷达障碍叠加后，把餐桌两侧切成
+  # 两个不连通分区并把任务点抬到代价 99。全局层只负责静态拓扑规划；
+  # 局部代价地图的 obstacle_layer 继续开启，负责实时避障和碰撞停车。
+  obstacle_layer:
+    enabled: false

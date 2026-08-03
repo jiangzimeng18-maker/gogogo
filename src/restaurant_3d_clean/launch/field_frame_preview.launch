@@ -1,0 +1,27 @@
+<launch>
+  <!-- 只加载静态地图、已验收 field sidecar 和 RViz；不会启动底盘、定位或导航。 -->
+  <arg name="map_name" default="restaurant_2026.yaml"/>
+  <arg name="alignment_report_name" default="restaurant_2026.field.yaml"/>
+  <arg name="start_rviz" default="true"/>
+
+  <param name="use_sim_time" value="false"/>
+
+  <node name="map_server" pkg="map_server" type="map_server"
+        args="$(find upros_navigation)/maps/$(arg map_name)"/>
+
+  <!-- 预览与正式运行读取同一报告，避免手工图又被在线拟合成第二套外参。 -->
+  <node pkg="restaurant_3d_clean" type="restaurant_field_frame_publisher.py"
+        name="restaurant_field_frame_publisher" output="screen" required="true">
+    <param name="map_file"
+           value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="report_file"
+           value="$(find upros_navigation)/maps/$(arg alignment_report_name)"/>
+    <param name="alignment_config_file"
+           value="$(find restaurant_3d_clean)/config/field_frame_alignment.yaml"/>
+  </node>
+
+  <node if="$(arg start_rviz)" pkg="rviz" type="rviz" name="rviz"
+        args="--fullscreen -d $(find restaurant_3d_clean)/rviz/field_frame_preview.rviz">
+    <env name="LIBGL_ALWAYS_SOFTWARE" value="1"/>
+  </node>
+</launch>

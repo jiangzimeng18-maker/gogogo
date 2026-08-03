@@ -1,0 +1,294 @@
+move_plan:
+  description: 全路线 precision_approach 模式 — 旋转→直走→旋转
+  mode: precision_approach (全部19个路点)
+  total_rotation_deg: 1862.7
+  total_straight_distance_m: 11.145
+  total_segments: 18
+speed_parameters:
+  rotation:
+    p_gain: 1.8
+    min_rps: 0.2
+    max_rps: 0.5
+    max_accel_rps2: 1.0
+    tolerance_deg: 2.0
+    settle_s: 0.15
+    timeout_s: 8.0
+  translation:
+    p_gain: 1.0
+    min_mps: 0.02
+    max_mps: 0.2
+    max_accel_mps2: 0.16
+    completion_tolerance_m: 0.015
+segments:
+- from: '1.1'
+  to: '1.2'
+  operation: start
+  from_pos: (2.70, 0.40) yaw=180°
+  to_pos: (1.00, 0.40) yaw=180°
+  rotation_1_deg: 0.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.0
+  straight_distance_m: 1.7
+  straight_time_s: 9.75
+  rotation_2_deg: 0.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 0.0
+  estimated_segment_time_s: 10.1
+- from: '1.2'
+  to: '1.3'
+  operation: transit
+  from_pos: (1.00, 0.40) yaw=180°
+  to_pos: (0.60, 0.80) yaw=90°
+  rotation_1_deg: -45.0
+  rotation_1_dir: 右转
+  rotation_1_time_s: 1.96
+  straight_distance_m: 0.566
+  straight_time_s: 4.08
+  rotation_2_deg: -45.0
+  rotation_2_dir: 右转
+  rotation_2_time_s: 1.96
+  estimated_segment_time_s: 8.3
+- from: '1.3'
+  to: '2.1'
+  operation: transit
+  from_pos: (0.60, 0.80) yaw=90°
+  to_pos: (1.19, 1.33) yaw=90°
+  rotation_1_deg: -48.1
+  rotation_1_dir: 右转
+  rotation_1_time_s: 2.1
+  straight_distance_m: 0.793
+  straight_time_s: 5.22
+  rotation_2_deg: 48.1
+  rotation_2_dir: 左转
+  rotation_2_time_s: 2.1
+  estimated_segment_time_s: 9.7
+- from: '2.1'
+  to: '2.2'
+  operation: collect_cup
+  from_pos: (1.19, 1.33) yaw=90°
+  to_pos: (1.19, 1.60) yaw=75°
+  rotation_1_deg: 0.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.0
+  straight_distance_m: 0.27
+  straight_time_s: 2.6
+  rotation_2_deg: -15.0
+  rotation_2_dir: 右转
+  rotation_2_time_s: 0.65
+  estimated_segment_time_s: 3.6
+- from: '2.2'
+  to: '3.1'
+  operation: collect_cup
+  from_pos: (1.19, 1.60) yaw=75°
+  to_pos: (1.19, 1.50) yaw=105°
+  rotation_1_deg: -165.0
+  rotation_1_dir: 右转
+  rotation_1_time_s: 7.2
+  straight_distance_m: 0.1
+  straight_time_s: 1.58
+  rotation_2_deg: -165.0
+  rotation_2_dir: 右转
+  rotation_2_time_s: 7.2
+  estimated_segment_time_s: 16.3
+- from: '3.1'
+  to: '3.2'
+  operation: pick_trash
+  from_pos: (1.19, 1.50) yaw=105°
+  to_pos: (1.50, 1.50) yaw=90°
+  rotation_1_deg: -105.0
+  rotation_1_dir: 右转
+  rotation_1_time_s: 4.58
+  straight_distance_m: 0.31
+  straight_time_s: 2.8
+  rotation_2_deg: 90.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 3.93
+  estimated_segment_time_s: 11.6
+- from: '3.2'
+  to: '3.3'
+  operation: drop_trash
+  from_pos: (1.50, 1.50) yaw=90°
+  to_pos: (1.50, 1.62) yaw=90°
+  rotation_1_deg: 0.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.0
+  straight_distance_m: 0.12
+  straight_time_s: 1.73
+  rotation_2_deg: 0.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 0.0
+  estimated_segment_time_s: 2.0
+- from: '3.3'
+  to: '4.1'
+  operation: drop_trash
+  from_pos: (1.50, 1.62) yaw=90°
+  to_pos: (2.10, 1.80) yaw=45°
+  rotation_1_deg: -73.3
+  rotation_1_dir: 右转
+  rotation_1_time_s: 3.2
+  straight_distance_m: 0.626
+  straight_time_s: 4.38
+  rotation_2_deg: 28.3
+  rotation_2_dir: 左转
+  rotation_2_time_s: 1.23
+  estimated_segment_time_s: 9.1
+- from: '4.1'
+  to: '4.2'
+  operation: transit
+  from_pos: (2.10, 1.80) yaw=45°
+  to_pos: (2.10, 2.10) yaw=135°
+  rotation_1_deg: 45.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 1.96
+  straight_distance_m: 0.3
+  straight_time_s: 2.75
+  rotation_2_deg: 45.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 1.96
+  estimated_segment_time_s: 7.0
+- from: '4.2'
+  to: '5.1'
+  operation: transit
+  from_pos: (2.10, 2.10) yaw=135°
+  to_pos: (1.19, 2.57) yaw=180°
+  rotation_1_deg: 17.7
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.77
+  straight_distance_m: 1.024
+  straight_time_s: 6.37
+  rotation_2_deg: 27.3
+  rotation_2_dir: 左转
+  rotation_2_time_s: 1.19
+  estimated_segment_time_s: 8.6
+- from: '5.1'
+  to: '5.2'
+  operation: collect_cup
+  from_pos: (1.19, 2.57) yaw=180°
+  to_pos: (1.19, 2.38) yaw=285°
+  rotation_1_deg: 90.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 3.93
+  straight_distance_m: 0.19
+  straight_time_s: 2.18
+  rotation_2_deg: 15.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 0.65
+  estimated_segment_time_s: 7.1
+- from: '5.2'
+  to: '6.1'
+  operation: collect_cup
+  from_pos: (1.19, 2.38) yaw=285°
+  to_pos: (1.19, 2.40) yaw=255°
+  rotation_1_deg: 165.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 7.2
+  straight_distance_m: 0.02
+  straight_time_s: 0.71
+  rotation_2_deg: 165.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 7.2
+  estimated_segment_time_s: 15.4
+- from: '6.1'
+  to: '6.2'
+  operation: pick_trash
+  from_pos: (1.19, 2.40) yaw=255°
+  to_pos: (1.50, 2.40) yaw=270°
+  rotation_1_deg: 105.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 4.58
+  straight_distance_m: 0.31
+  straight_time_s: 2.8
+  rotation_2_deg: -90.0
+  rotation_2_dir: 右转
+  rotation_2_time_s: 3.93
+  estimated_segment_time_s: 11.6
+- from: '6.2'
+  to: '6.3'
+  operation: drop_trash
+  from_pos: (1.50, 2.40) yaw=270°
+  to_pos: (1.50, 2.28) yaw=270°
+  rotation_1_deg: 0.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.0
+  straight_distance_m: 0.12
+  straight_time_s: 1.73
+  rotation_2_deg: 0.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 0.0
+  estimated_segment_time_s: 2.0
+- from: '6.3'
+  to: '7.1'
+  operation: drop_trash
+  from_pos: (1.50, 2.28) yaw=270°
+  to_pos: (0.60, 2.28) yaw=270°
+  rotation_1_deg: -90.0
+  rotation_1_dir: 右转
+  rotation_1_time_s: 3.93
+  straight_distance_m: 0.9
+  straight_time_s: 5.75
+  rotation_2_deg: 90.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 3.93
+  estimated_segment_time_s: 13.9
+- from: '7.1'
+  to: '7.2'
+  operation: transit
+  from_pos: (0.60, 2.28) yaw=270°
+  to_pos: (0.60, 0.80) yaw=270°
+  rotation_1_deg: 0.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.0
+  straight_distance_m: 1.48
+  straight_time_s: 8.65
+  rotation_2_deg: 0.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 0.0
+  estimated_segment_time_s: 8.9
+- from: '7.2'
+  to: '7.3'
+  operation: transit
+  from_pos: (0.60, 0.80) yaw=270°
+  to_pos: (1.00, 0.40) yaw=0°
+  rotation_1_deg: 45.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 1.96
+  straight_distance_m: 0.566
+  straight_time_s: 4.08
+  rotation_2_deg: 45.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 1.96
+  estimated_segment_time_s: 8.3
+- from: '7.3'
+  to: '7.4'
+  operation: finish
+  from_pos: (1.00, 0.40) yaw=0°
+  to_pos: (2.75, 0.40) yaw=0°
+  rotation_1_deg: 0.0
+  rotation_1_dir: 左转
+  rotation_1_time_s: 0.0
+  straight_distance_m: 1.75
+  straight_time_s: 10.0
+  rotation_2_deg: 0.0
+  rotation_2_dir: 左转
+  rotation_2_time_s: 0.0
+  estimated_segment_time_s: 10.3
+manipulation_points:
+- label: '2.2'
+  operation: collect_cup
+  tag_id: 1
+- label: '3.1'
+  operation: pick_trash
+  tag_id: 2
+- label: '3.3'
+  operation: drop_trash
+  location: bin - 0.33y
+- label: '5.2'
+  operation: collect_cup
+  tag_id: 1
+- label: '6.1'
+  operation: pick_trash
+  tag_id: 2
+- label: '6.3'
+  operation: drop_trash
+  location: bin + 0.33y
+

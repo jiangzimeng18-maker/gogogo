@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>zoo_description</name>
+  <version>0.0.0</version>
+  <description>W2A URDF and meshes.</description>
+
+  <maintainer email="zoo@todo.todo">zoo</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+  <exec_depend>xacro</exec_depend>
+
+  <export/>
+</package>

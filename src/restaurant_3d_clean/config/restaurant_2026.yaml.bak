@@ -1,0 +1,273 @@
+# 导航路线、field/map 变换和可选的路线总时限统一由 navigation_route_2026.yaml 提供。
+# 本文件保存机械臂动作参数；完整比赛默认启动相机并在每个抓取点用二维码微调车辆。
+# 路线中的 do 只通过 arm_bindings 选择一张通用动作表；动作表叫什么、包含几次
+# 张合爪、是否旋转舵机、最终停在哪里，都由操作者决定。
+# true：比赛默认模式。前一准备点可见 Tag 时提前接管最后短段，用左右/前后位置
+# 把底盘对中到 vision_pick_targets；最终停车多帧中值的剩余平面误差会作为
+# task-frame 小偏移叠加到 YAML 标称路径，整条修正路径仍必须通过逆解和软件限位。
+# false：仅供排障的无视觉回退模式，使用停车后的 field 误差修正标称抓取目标。
+use_vision_alignment: true
+tag_timeout_s: 8.0
+tag_max_age_s: 0.35
+arm_settle_s: 0.5
+grip_settle_s: 0.6
+# 单次 ROS 机械臂服务超过该时间即关闭客户端并按失败停车，仅防止服务永久挂起；
+# 底层最多等待 20 秒实际关节到位，这里额外保留 5 秒服务返回余量。
+# 该看门狗不受路线总时限或视觉移动时限裁剪。
+arm_service_timeout_s: 25.0
+pick_path_step_mm: 5.0
+# 每个插值目标收到舵机到位反馈后再额外等待的最短间隔，不是整条 path 的总时间，
+# 也不是保证 0.005s 完成一次物理运动；实际单步时间还包含舵机运动和反馈确认。
+pick_path_period_s: 0.005
+pick_path_final_settle_s: 0.3
+
+# ==================== 二维码到物体中心的规则几何 ====================
+# 实物桌箱长×宽×高为 40×30×30cm。二维码贴在物体正下方的近侧立面；当前
+# 4cm 物体贴桌边摆放时，物体中心比二维码平面向桌内多 2cm。
+# AprilTag 只提供中心点。程序通过 TF 把 camera_color_optical_frame 中的点换算到
+# arm_base_link，自动包含相机光心相对机械臂的平移和旋转；不读取二维码姿态角。
+# 这会避免手写 0.142/0.000m 时漏掉彩色光心约 12mm 的横向安装偏移。
+vision_geometry:
+  arm_frame: arm_base_link
+  tag_outer_size_m: 0.050
+  tag_bottom_height_m: 0.150
+  table_height_m: 0.300
+  trash_size_m: 0.040
+  cup_size_m: 0.040
+  trash_tag_to_object_forward_m: 0.020
+  cup_tag_to_object_forward_m: 0.020
+  tag_to_object_left_m: 0.000
+  # 这些横向值只改变底盘视觉对中目标，不会直接叠加到机械臂动作。
+  cup_grasp_left_offset_m: 0.000
+  trash_grasp_left_offset_m: 0.000
+  # 方块中心高 0.300+0.020m，Tag 中心高 0.150+0.025m，两者相差 0.145m。
+  # 当前机械臂服务的 z 是腕部运动学坐标，不等同于物体几何中心；这里只记录并校验，
+  # 抓取 z 继续使用下方 arm_sequences 中已经实机调整的数值。
+  trash_tag_to_object_up_m: 0.145
+  cup_tag_to_object_up_m: 0.145
+
+# 下列两项是视觉底盘对中的最终硬门限。4 帧快速值进入窗口后先锁零，再用
+# 配置数量的连续停车中值复核；左右或前后任一超限都继续微调，窗口内残差才交给机械臂。
+tag_lateral_tolerance_m: 0.004
+tag_distance_tolerance_m: 0.004
+tag_heading_gain: 1.8
+tag_distance_gain: 0.35
+# 实机日志证明 0.20rad/s 原地转向和低于 0.06m/s 的直行会落入 W2A 死区；
+# 这里使用已经在建图遥控中验证能起步的最小值，靠 10Hz Tag 反馈及时停车。
+min_align_linear_mps: 0.06
+min_align_angular_rps: 0.35
+max_align_linear_mps: 0.06
+max_align_angular_rps: 0.35
+# Tag 对准不再使用固定累计平移上限：每个增量都必须让二维码误差闭环收敛，并持续
+# 通过静态地图、实时雷达、odom 和 25s 运动时限。累计转角仍保留独立上限，避免
+# 错码或异常 TF 让底盘围着物体大角度旋转。
+tag_max_alignment_yaw_rad: 0.50
+
+# 独立视觉抓取不再用 20Hz 连续伺服。每次只做一个短脉冲，然后立即停车并等待
+# 4 个全新 Tag 帧；先旋转对正 x，再前后调整 y，避免 10Hz 图像延迟引起左右晃动。
+vision_pick_post_pulse_frames: 4
+# 原地旋转需要至少 0.12s 才能跨过 W2A 实车死区；最后的前后微调保留 0.08s，
+# 避免共用 0.12s 时一次直线脉冲就跨过约 7mm。
+vision_pick_angular_pulse_min_s: 0.12
+vision_pick_linear_pulse_min_s: 0.08
+vision_pick_linear_pulse_max_s: 0.20
+vision_pick_angular_pulse_max_s: 0.18
+vision_pick_post_pulse_timeout_s: 1.20
+
+# 完整比赛与独立抓取共用的视觉底盘运动安全门禁；只允许在当前摆放点附近低速微调。
+# 25s 只限制会发送非零速度的底盘微调。4 帧快速值合格后，底盘持续锁零，另用
+# 最多 12s 收满 vision_pick_measurement_frames 个连续停车样本；这样即使第 25s
+# 才进入标称中心窗口，也不会因运动预算耗尽而误判失败。复核离开窗口后继续微调
+# 仍受原 25s 运动预算约束。
+vision_pick_alignment_timeout_s: 25.0
+vision_pick_final_verification_timeout_s: 12.0
+vision_pick_alignment_recheck_max: 3
+# 独立 vision-arm 人工测试没有固定地图保护，因此仍保留更小的累计平移上限；
+# 完整比赛由静态地图、实时雷达、odom、误差闭环和 25s 时限逐脉冲保护。
+vision_pick_max_translation_m: 0.12
+vision_pick_max_yaw_deg: 25.0
+vision_pick_scan_stale_timeout_s: 0.30
+vision_pick_odom_stale_timeout_s: 0.50
+vision_pick_robot_radius_m: 0.15
+vision_pick_safety_margin_m: 0.02
+vision_pick_measurement_frames: 10
+# 10 帧中值只允许使用同一段连续检测流；相邻成功帧间隔超过 0.50s 就丢弃
+# 断流前的半组数据。底盘微调期间在 25s 运动预算内等待；进入最终停车复核后
+# 改用上方 12s 零速预算，既不继续移动，也不混用断流前后的样本。
+vision_pick_tag_batch_max_gap_s: 0.50
+# true 时，在前一准备点先快速取得 4 帧正确 Tag；可见且处于累计运动包络就立即
+# 由视觉承担最多约 22cm 的末段，把物体中心对到标称窗口，不再先用 move_base
+# 追 2.5cm 动作点。
+# 不可见时只等待下方短上限并自动走原地图末段。
+vision_pick_handoff_enabled: true
+vision_pick_handoff_timeout_s: 0.80
+# 横向误差大于 15mm 时允许一次较长、仍受 odom/雷达/静态地图保护的粗旋转；
+# 进入 15mm 后恢复 0.18s 精调上限，减少十几次小幅原地旋转。
+vision_pick_coarse_lateral_threshold_m: 0.015
+vision_pick_coarse_angular_pulse_max_s: 0.45
+# 前后误差大于 40mm 时，每次最多走 0.80s（当前 0.06m/s 时约 48mm），并只等
+# 2 个新 Tag 帧就继续；进入 40mm 后自动恢复 0.20s/4 帧的毫米级精调。
+# 因此远处不会用 1cm 左右的小步频慢慢挪，接近杯子/垃圾后也不会因长脉冲冲过。
+vision_pick_coarse_distance_threshold_m: 0.040
+vision_pick_coarse_linear_pulse_max_s: 0.80
+vision_pick_coarse_post_pulse_frames: 2
+
+# --arm-only 不移动底盘，也不再让机械臂吸收视觉误差；只有物体已经位于上方
+# 4mm 标称窗口时才执行固定路径。以下两项只限制采样期间底盘是否被碰动。
+vision_pick_arm_only_max_translation_m: 0.004
+vision_pick_arm_only_max_yaw_deg: 0.5
+
+# ==================== 视觉底盘对中目标 ====================
+# (0,305)mm 同时是底盘视觉对中目标和机械臂唯一标称目标。x 使用已经实机确认的
+# ArmPosition 约定：车体右侧为正；底盘/TF 的 ROS 左正横向量只在程序边界取反。
+# 这两个值定义“零残差”中心。最终二维码中值减去该中心后，作为 task-frame 的
+# x/y 平移修正；不读取二维码姿态角，也不会跳过机械臂路径可达性检查。
+vision_pick_targets:
+  cup:   {x: 0.0, y: 305.0}
+  trash: {x: 0.0, y: 305.0}
+
+# ==================== 通用机械臂动作表 ====================
+# 名称完全自由；比赛、视觉专项和兼容命令只通过下方 binding 选择名称。
+# action 只有六种：
+#   move      直接到一个可达 XYZ；只检查目标，不假设端点之间走笛卡尔直线。
+#   path      沿 points 中的 XYZ 连续插值；只对这条真实插值轨迹逐点检查逆解。
+#   claw      6 号夹爪到 angle，speed 可调；+600 全开，-600 历史全闭。
+#   servo     任意 1~6 号舵机到 angle，speed 可调。
+#   wait      等待 seconds。
+#   sequence  复用另一个动作表，避免复制粘贴。
+# name 只是日志文字，可以省略或重复；额外字段作为备注保留，不会阻止运行。
+# move/path 默认 frame=robot；frame=task 时才叠加本次视觉/停车/垃圾桶平面修正。
+# 所有 XYZ 单位 mm、舵机 angle 单位 0.1°。每条真实指令仍等待位置反馈确认。
+arm_sequences:
+  idle:
+    - {name: "折叠到待机姿态", action: move, x: 0.0, y: 130.0, z: 200.0}
+    - {name: "待机合爪", action: claw, angle: -600, speed: 300}
+
+  cup_pick:
+    - {name: "张开纸杯夹爪", action: claw, angle: 600, speed: 400}
+    - {
+      name: "到安全半径",
+      action: move,
+      frame: task,
+      x: 0.0,
+      y: 130.0,
+      z: 200.0,
+      settle_s: 0.1
+    }
+    - name: "连续接近杯子"
+      action: path
+      frame: task
+      points:
+        - {x: 0.0, y: 130.0, z: 180.0}
+        - {x: 0.0, y: 209.0, z: 170.0}
+        - {x: 0.0, y: 270.0, z: 165.0}
+        - {x: 0.0, y: 325.0, z: 160.0}
+    
+    - {name: "轻夹纸杯", action: claw, angle: -200, speed: 120}
+    - name: "抬高并后撤"
+      action: path
+      frame: task
+      points:
+        - {x: 0.0, y: 250.0, z: 200.0}
+
+  cup:
+    - {action: sequence, sequence: cup_pick}
+    - {name: "倾倒接近", action: move, x: -100.0, y: 200.0, z: 230.0}
+    - {name: "倾倒姿态", action: move, x: -150.0, y: 50.0, z: 180.0}
+    - {name: "旋转水杯", action: servo, id: 5, angle: -1350, speed: 50}
+    - {name: "保持倾倒", action: wait, seconds: 0.5}
+    - {name: "恢复水杯角度", action: servo, id: 5, angle: 0, speed: 200}
+    - name: "右侧餐具收纳盒释放点"
+      action: move
+      targets:
+        cup1: {x: 130.0, y: -90.0, z: 200.0}
+        cup2: {x: 140.0, y: 10.0, z: 200.0}
+    - {name: "松开水杯", action: claw, angle: 600, speed: 300}
+    - {action: sequence, sequence: idle}
+
+  trash_pick:
+    - {name: "张开垃圾夹爪", action: claw, angle: 600, speed: 400}
+    - {name: "高位接近", action: move, frame: task, x: 0.0, y: 300.0, z: 150.0}
+    - name: "连续下探"
+      action: path
+      frame: task
+      points:
+        - {x: 0.0, y: 300.0, z: 135.0}
+        - {x: 0.0, y: 300.0, z: 125.0}
+        - {x: 0.0, y: 315.0, z: 125.0}
+        - {x: 0.0, y: 330.0, z: 125.0}
+    - {name: "夹住垃圾", action: claw, angle: -400, speed: 180}
+    - name: "连续抬升"
+      action: path
+      frame: task
+      points:
+        - {x: 0.0, y: 315.0, z: 180.0}
+
+  trash_drop:
+    - {name: "垃圾桶投放点", action: move, frame: task, x: 0.0, y: 330.0, z: 160.0}
+    - {name: "松开垃圾", action: claw, angle: 600, speed: 300}
+    - {action: sequence, sequence: idle}
+
+  trash:
+    - {action: sequence, sequence: trash_pick}
+    - {action: sequence, sequence: trash_drop}
+
+# 用途名称由程序定义，右侧动作表名称完全可改；动作表内部没有杯子/垃圾语义限制。
+arm_bindings:
+  idle: idle
+  collect_cup: cup
+  pick_trash: trash_pick
+  drop_trash: trash_drop
+  vision_cup: cup_pick
+  vision_trash: trash_pick
+# local costmap 已经按整车 footprint 膨胀，每格代表“车心放在这里”的代价，
+# 所以只检查当前车心格，不能再拿 0.15m 圆扫描一次而重复计算车体半径。
+# OccupancyGrid 中 99/100 分别对应内切/致命碰撞；1~98 是可退让软代价。
+local_costmap_collision_threshold: 99
+local_costmap_stale_timeout_s: 1.0
+
+# ==================== 机械臂动作后的快速安全退出 ====================
+# 机械臂运动时程序会临时暂停全局/局部实时障碍层；机械臂动作结束后立即恢复，
+# 清除动作期间可能残留的自身障碍，必须收到一帧新雷达，并等待 move_base 完成
+# 三个内部 costmap 更新周期。静态场景可能不重复发布内容相同的完整 OccupancyGrid；
+# 若它确实重发，程序还会额外执行车心硬碰撞复核。这里是最长等待时间，不是固定等待。
+post_action_sensor_timeout_s: 1.2
+# 动作结束后不倒放 move_base 规划的来路，只撤销程序亲自执行并由里程计记录的
+# 视觉前移或垃圾桶短直进；后退始终受静态地图和实时后向激光硬急停保护。
+post_action_retreat_speed_mps: 0.12
+# 里程计和 20Hz 控制存在毫米级离散；距离目标不超过 5mm 即持续发零速并视为完成。
+# 该容差叠加在上层预留的 1cm 停车余量内，不会让车退过准备点。
+protected_reverse_completion_tolerance_m: 0.005
+# 理论匀速时间之外的启动、减速和里程计更新时间余量；条件满足仍会立即提前结束。
+protected_reverse_timeout_margin_s: 1.0
+# 不设置准备点距离、进场方向或固定最大倒退距离；普通路线始终交给 move_base 规划。
+# 仅对程序实际下发的直线运动执行静态地图、实时后向雷达、定位、里程计、侧偏、
+# 航向和有限超时保护。
+
+# ==================== 停车误差到机械臂目标的相对补偿 ====================
+# true：动作点完成 AMCL 静止更新并通过该点自己的位置/航向容差后，根据机器人实际
+# field 位姿重新计算物体在车体中的“左、前”相对位置，再在唯一边界把左正量转换为
+# ArmPosition 的右正 x，修正抓取或投放 XYZ；YAML 中固定 x 不额外取反。
+# 该补偿只处理底盘残余停车误差，不能替代物体视觉识别或机械臂本体标定。
+arm_pose_compensation_enabled: true
+# 不再设置人为平面距离上限；frame: task 的修正结果最终只由真实目标/真实 path
+# 的逆解与舵机软件限位决定是否可执行。
+
+# ==================== 垃圾桶区域投放 ====================
+# drop_trash 不再要求车心追到唯一点。小车从当前可信位置沿桶方向低速接近，
+# 每个新 odom 位姿都在桶内安全圆中搜索投放点；首次存在完整可达的投放/退出路径即停车。
+trash_bin_drop_region:
+  enabled: true
+  # 这是“垃圾中心允许落入”的安全圆，不是桶的实体半径；当前桶实体半径为 100mm。
+  # 45mm 已扣除 40mm 方块半对角、桶沿、释放和现场摆放余量。
+  safe_drop_radius_mm: 40
+  # 桶内候选搜索分度；每个候选仍按 pick_path_step_mm 逐段检查机械臂逆解。
+  candidate_step_mm: 5.0
+  # 优先让机械臂在 310~320mm 舒适半径工作，避开 330mm 附近的伸展极限。
+  preferred_arm_radius_mm: 315.0
+  # 车心到桶心进入此区间后才允许投放；程序还会要求完整车体、固定航向和机械臂路径安全。
+  base_distance_min_m: 0.3
+  base_distance_max_m: 0.37
+  approach_speed_mps: 0.06
+  yaw_tolerance_deg: 8.0
+  timeout_margin_s: 1.5

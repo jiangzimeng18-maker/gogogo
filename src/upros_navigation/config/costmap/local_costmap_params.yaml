@@ -1,0 +1,19 @@
+# 局部代价地图负责实时激光避障和 TEB 碰撞检查。
+local_costmap:
+  global_frame: odom_combined
+  robot_base_frame: base_footprint
+  transform_tolerance: 0.5
+  update_frequency: 3.0
+  publish_frequency: 2.0
+  rolling_window: true
+  width: 4.0
+  height: 4.0
+  # 只把 4m×4m 的局部窗口提高到 2.5cm/格；相对 5cm/格约增加 4 倍栅格，
+  # 但不改变现有静态地图的物理尺寸，也不让弱电脑承担全局地图 4 倍开销。
+  resolution: 0.025
+
+  plugins:
+    - { name: static_layer, type: "costmap_2d::StaticLayer" }
+    - { name: obstacle_layer, type: "costmap_2d::ObstacleLayer" }
+    - { name: costmap_prohibition_layer, type: "costmap_prohibition_layer_namespace::CostmapProhibitionLayer" }
+    - { name: inflation_layer, type: "costmap_2d::InflationLayer" }

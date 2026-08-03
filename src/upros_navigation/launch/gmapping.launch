@@ -1,0 +1,77 @@
+<launch>
+  <param name="use_sim_time" value="false" />
+  <arg name="scan_topic"  default="scan_filtered" />
+  <arg name="base_frame"  default="base_footprint"/>
+  <arg name="odom_frame"  default="odom_combined"/>
+
+  <node pkg="upros_lidar_filter" type="blob_lidar_filter" name="blob_lidar_filter" output="screen">
+    <param name="input_topic" value="/scan"/>
+    <param name="output_topic" value="/scan_filtered"/>
+    <param name="min_range_m" value="0.25"/>
+    <!--
+      实测本场日志中最远有效回波约 3.44m；3.5m 已覆盖有效数据并裁掉场外噪声。
+      蓝海雷达时间戳位于一圈扫描起点；按 200Hz IMU z 角速度逐束补偿旋转，
+      再把建图副本统一重采样到扫描中点。这里只补旋转，原始 /scan 不改写。
+    -->
+    <param name="max_range_m" value="3.5"/>
+    <param name="isolation_threshold_m" value="0.05"/>
+    <param name="use_scan_midpoint_stamp" value="true"/>
+    <param name="use_imu_rotation_compensation" value="true"/>
+    <param name="imu_topic" value="/imu/data"/>
+    <param name="expected_imu_frame" value="imu_link"/>
+    <param name="imu_yaw_sign" value="1.0"/>
+    <!-- scan 回调先排队等待末端 IMU，避免把弱电脑调度乱序误判成断流。 -->
+    <param name="imu_max_gap_s" value="0.08"/>
+    <param name="imu_max_extrapolation_s" value="0.02"/>
+    <param name="imu_scan_wait_timeout_s" value="0.12"/>
+  </node>
+
+  <node pkg="gmapping" type="slam_gmapping" name="slam_gmapping" output="screen">
+    <param name="base_frame" value="$(arg base_frame)"/>
+    <param name="odom_frame" value="$(arg odom_frame)"/>
+    <!--
+      3m x 3m 场地使用 2cm 栅格。雷达为 10Hz，GMapping 明确每两帧取一帧，
+      以 5Hz 的新鲜输入换取弱电脑上的实时处理；完整地图每 5 秒发布一次。
+      完整地图发布间隔只影响重建与 RViz，不改变扫描匹配的运动阈值。
+    -->
+    <param name="throttle_scans" value="2"/>
+    <param name="map_update_interval" value="5.0"/>
+    <param name="maxUrange" value="3.4"/>
+    <param name="maxRange" value="3.5"/>
+    <param name="sigma" value="0.05"/>
+    <param name="kernelSize" value="1"/>
+    <param name="lstep" value="0.05"/>
+    <param name="astep" value="0.05"/>
+    <param name="iterations" value="5"/>
+    <param name="lsigma" value="0.075"/>
+    <param name="ogain" value="3.0"/>
+    <!-- 1800 束在 2cm 栅格上过密；隔束匹配后仍约有 900 束。 -->
+    <param name="lskip" value="1"/>
+    <param name="minimumScore" value="50"/>
+    <param name="srr" value="0.01"/>
+    <param name="srt" value="0.02"/>
+    <param name="str" value="0.01"/>
+    <param name="stt" value="0.02"/>
+    <param name="linearUpdate" value="0.08"/>
+    <param name="angularUpdate" value="0.08"/>
+    <param name="temporalUpdate" value="1.0"/>
+    <param name="resampleThreshold" value="0.5"/>
+    <param name="particles" value="12"/>
+
+    <!--
+      直接预留 8m x 8m 画布。旧 4m 初始框在首圈远距射线和后续移动时反复按
+      2 的幂扩张，实测最终变成 15.36m x 14.08m，反而显著增加粒子复制成本。
+    -->
+    <param name="xmin" value="-4.0"/>
+    <param name="ymin" value="-4.0"/>
+    <param name="xmax" value="4.0"/>
+    <param name="ymax" value="4.0"/>
+
+    <param name="delta" value="0.02"/>
+    <param name="llsamplerange" value="0.01"/>
+    <param name="llsamplestep" value="0.01"/>
+    <param name="lasamplerange" value="0.005"/>
+    <param name="lasamplestep" value="0.005"/>
+    <remap from="scan" to="$(arg scan_topic)"/>
+  </node>
+</launch>

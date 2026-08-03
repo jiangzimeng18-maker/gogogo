@@ -1,0 +1,9 @@
+<launch>
+  <!-- 餐厅赛项实际使用 B9 IMU；不再暴露仓库中不存在的 A9/B6 入口。 -->
+  <node pkg="handsfree_ros_imu" type="hfi_b9_ros.py" name="imu" output="screen">
+    <param name="port" type="str" value="/dev/imu"/>
+    <param name="baudrate" type="int" value="921600"/>
+  </node>
+
+  <node pkg="handsfree_ros_imu" type="imu_calibrate" name="imu_calibrate" output="screen"/>
+</launch>

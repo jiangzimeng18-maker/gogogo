@@ -1,0 +1,6 @@
+uint8 servo_id
+int16 target_angle
+uint16 speed
+---
+bool success
+int32 actual_angle

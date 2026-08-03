@@ -1,0 +1,128 @@
+<launch>
+  <arg name="map_name"/>
+  <arg name="field_alignment_report_name" default="restaurant_2026.field.yaml"/>
+  <arg name="start_stack" default="true"/>
+  <arg name="start_arm" default="false"/>
+  <arg name="start_rviz" default="true"/>
+  <arg name="confirm_route" default="false"/>
+  <arg name="auto_start" default="false"/>
+  <arg name="segment_test" default="false"/>
+  <arg name="segment_speed_profile" default="C"/>
+  <arg name="run_mode" default="navigation_only"/>
+  <!-- 必须由启动脚本根据已验证 sidecar 与路线起点计算，禁止静默使用 0,0,0。 -->
+  <arg name="initial_pose_x"/>
+  <arg name="initial_pose_y"/>
+  <arg name="initial_pose_yaw"/>
+  <arg name="enable_run_logging" default="true"/>
+  <!-- 由统一启动器在 roslaunch 前原子分配，CSV 与原始 rosbag 共用此目录。 -->
+  <arg name="run_log_dir"/>
+  <arg name="enable_position_stream" default="true"/>
+  <arg name="enable_trajectory_image" default="true"/>
+  <arg name="enable_route_markers" default="true"/>
+
+  <!-- 导航流程本身不调用机械臂；只有显式 start_arm:=true 才启动服务。 -->
+  <group if="$(arg start_stack)">
+    <include file="$(find upros_bringup)/launch/bringup_w2a.launch">
+      <arg name="start_camera" value="false"/>
+      <arg name="start_arm" value="$(arg start_arm)"/>
+    </include>
+    <include file="$(find upros_navigation)/launch/navigation.launch">
+      <arg name="map_name" value="$(arg map_name)"/>
+      <arg name="initial_pose_x" value="$(arg initial_pose_x)"/>
+      <arg name="initial_pose_y" value="$(arg initial_pose_y)"/>
+      <arg name="initial_pose_yaw" value="$(arg initial_pose_yaw)"/>
+    </include>
+  </group>
+
+  <!-- 正式运行只允许哈希匹配的 sidecar 发布唯一 map -> field，禁止在线另算一套。 -->
+  <node pkg="restaurant_3d_clean" type="restaurant_field_frame_publisher.py"
+        name="restaurant_field_frame_publisher" output="screen" required="true">
+    <param name="map_file"
+           value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="report_file"
+           value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="alignment_config_file"
+           value="$(find restaurant_3d_clean)/config/field_frame_alignment.yaml"/>
+  </node>
+
+  <group if="$(arg start_rviz)">
+    <include file="$(find upros_navigation)/launch/view_nav.launch"/>
+  </group>
+
+  <node if="$(arg enable_run_logging)" pkg="restaurant_3d_clean"
+        type="restaurant_run_logger.py" name="restaurant_run_logger" output="screen">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/run_logging_2026.yaml"/>
+    <param name="run_mode" value="$(arg run_mode)"/>
+    <param name="run_dir" value="$(arg run_log_dir)"/>
+    <param name="map_file" value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="field_report_file"
+           value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="route_config_file"
+           value="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+  </node>
+
+  <!-- 专项记录器按消息原始频率保存命令/左右轮速，并从结构化事件生成结论。 -->
+  <node if="$(arg segment_test)" pkg="restaurant_3d_clean"
+        type="segment_test_logger.py" name="segment_test_logger" output="screen"
+        required="true">
+    <rosparam command="load"
+              file="$(find restaurant_3d_clean)/config/segment_test_5_3_6_1.yaml"/>
+    <rosparam command="load"
+              file="$(find restaurant_3d_clean)/config/localization_recovery_2026.yaml"/>
+    <param name="speed_profile" value="$(arg segment_speed_profile)"/>
+    <param name="run_dir" value="$(arg run_log_dir)"/>
+  </node>
+
+  <!-- 与完整任务保存完全相同的原始定位证据，方便比较算法和机械臂负载。 -->
+  <node if="$(arg enable_run_logging)" pkg="rosbag" type="record"
+        name="restaurant_navigation_rosbag_recorder" output="screen" required="true"
+        args="--buffsize=64 --chunksize=768 -O $(arg run_log_dir)/navigation_diagnostics.bag /scan /scan_filtered /imu/data /wheel_odom /robot_pose_ekf/odom_combined /amcl_pose /particlecloud /initialpose /tf /tf_static /cmd_vel /move_base/status /move_base/feedback /move_base/result /rosout_agg"/>
+
+  <!-- 独立发布节点按 5Hz 广播统一 field 坐标；不发送速度或导航目标。 -->
+  <node if="$(arg enable_position_stream)" pkg="restaurant_3d_clean"
+        type="restaurant_field_position_publisher.py"
+        name="restaurant_field_position_publisher" output="screen">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="publish_hz" value="5.0"/>
+    <param name="max_tf_age_s" value="1.0"/>
+    <param name="position_topic" value="/restaurant_navigation/field_position"/>
+  </node>
+
+  <!-- 订阅上述位置流，独立落盘，并在 PASS/FAIL 或退出时生成地图轨迹 SVG。 -->
+  <node if="$(arg enable_trajectory_image)" pkg="restaurant_3d_clean"
+        type="restaurant_trajectory_image_recorder.py"
+        name="restaurant_trajectory_image_recorder" output="screen">
+    <param name="position_topic" value="/restaurant_navigation/field_position"/>
+    <param name="event_topic" value="/restaurant_run/event"/>
+    <param name="map_file" value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="field_report" value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="plot_script" value="$(find restaurant_3d_clean)/scripts/plot_trajectory_on_map.py"/>
+    <param name="output_root" value="$(find restaurant_3d_clean)/../../logs/restaurant_trajectory_images"/>
+    <param name="terminal_grace_s" value="0.6"/>
+    <param name="max_source_age_s" value="1.0"/>
+  </node>
+
+  <!-- 在 RViz 中显示全部目标、航向、编号和完整执行顺序。 -->
+  <node if="$(arg enable_route_markers)" pkg="restaurant_3d_clean"
+        type="restaurant_route_marker_publisher.py"
+        name="restaurant_route_marker_publisher" output="screen">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+  </node>
+
+  <node pkg="restaurant_3d_clean" type="restaurant_navigation_only_node"
+        name="restaurant_navigation" output="screen" required="$(arg segment_test)">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/localization_recovery_2026.yaml"/>
+    <rosparam if="$(arg segment_test)" command="load"
+              file="$(find restaurant_3d_clean)/config/segment_test_5_3_6_1.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="route_confirmed" value="$(arg confirm_route)"/>
+    <param name="auto_start" value="$(arg auto_start)"/>
+    <param name="segment_test/enabled" value="$(arg segment_test)"/>
+    <param name="segment_test/speed_profile" value="$(arg segment_speed_profile)"/>
+  </node>
+</launch>

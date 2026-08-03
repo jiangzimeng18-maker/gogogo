@@ -1,0 +1,40 @@
+# 5.3 → 6.1 专项测试只保存标签、速度方案和有界测试时限。
+# 目标坐标、航向、逐点容差和 motion_mode 始终从正式 navigation_route_2026.yaml
+# 解析，禁止在此复制；修改正式路线后，本测试自动跟随最新点位。
+segment_test:
+  enabled: true
+  start_label: "5.3"
+  finish_label: "6.1"
+
+  # 专项失败必须给出 FAIL 并结束，以便 roslaunch/rosbag 封口；正式运行则没有
+  # 这个定位恢复总上限，会保持零速并持续使用新扫描尝试恢复。
+  recovery_hold_timeout_s: 20.0
+  final_zero_hold_s: 1.2
+
+  # A/B/C 只改变普通 move_base 段。进入 5.3 的 precision_approach 仍完全复用
+  # 正式路线参数；默认跳过所有 do 和 pause，不调用垃圾桶机械臂动作。
+  speed_profiles:
+    A:
+      cruise_max_linear_speed_mps: 0.25
+      cruise_max_reverse_speed_mps: 0.12
+      cruise_max_angular_speed_rps: 0.60
+      approach_distance_m: 0.30
+      approach_max_linear_speed_mps: 0.25
+      approach_max_reverse_speed_mps: 0.12
+      approach_max_angular_speed_rps: 0.60
+    B:
+      cruise_max_linear_speed_mps: 0.18
+      cruise_max_reverse_speed_mps: 0.10
+      cruise_max_angular_speed_rps: 0.60
+      approach_distance_m: 0.30
+      approach_max_linear_speed_mps: 0.18
+      approach_max_reverse_speed_mps: 0.10
+      approach_max_angular_speed_rps: 0.60
+    C:
+      cruise_max_linear_speed_mps: 0.25
+      cruise_max_reverse_speed_mps: 0.12
+      cruise_max_angular_speed_rps: 0.60
+      approach_distance_m: 0.30
+      approach_max_linear_speed_mps: 0.10
+      approach_max_reverse_speed_mps: 0.08
+      approach_max_angular_speed_rps: 0.30

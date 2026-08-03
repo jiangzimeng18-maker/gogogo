@@ -1,0 +1,99 @@
+# 由 generate_manual_field_map.py 生成；禁止手工修改哈希或 accepted 状态。
+version: 2
+status: accepted
+map_frame: map
+field_frame: field
+source_assets:
+  map_yaml: restaurant_2026.yaml
+  map_yaml_sha256: 49c8e70660987d264536ddffdf22473750b4ebf7fa1448b1115ff83bd4444d2e
+  map_image: restaurant_2026.pgm
+  map_image_sha256: fb5b133a9eff84c2352d984026fa5babfc80bbde31081ff30b0a51f94ba7e27e
+generation:
+  algorithm: manual_field_geometry_v1
+  generated_at_utc: '2026-07-27T13:16:10Z'
+  parameters_sha256: 1a8cb7ef18b2cb1f84ca5125beb35cc248a7e9756e4fe2b0d092b48cfa9d0d42
+  parameters:
+    geometry_config: src/restaurant_3d_clean/config/manual_field_map_2026.yaml
+    geometry_config_sha256: 410fa3268d8a8f17662f10cecb68473566700e1c109cf4ebfd1cddbbe23a3cba
+    map_frame: map
+    field_frame: field
+    field_size_x_m: 3.0
+    field_size_y_m: 3.0
+    map_resolution_m: 0.01
+    map_margin_m: 0.5
+    board_thickness_m: 0.04
+    corridor_board:
+      min_x_m: 1.0
+      max_x_m: 3.0
+      center_y_m: 0.8
+    table:
+      min_x_m: 1.0
+      max_x_m: 1.4
+      min_y_m: 1.8
+      max_y_m: 2.1
+    trash_bin:
+      center_x_m: 1.5
+      center_y_m: 1.95
+      radius_m: 0.1
+    side_length_tolerance_m: 0.01
+    max_origin_model_error_m: 0.01
+    max_yaw_model_error_degrees: 0.1
+    max_raw_orthogonality_error_degrees: 0.1
+coordinate_definition:
+  origin: designed_field_lower_left
+  x_axis_endpoint:
+  - 3.0
+  - 0.0
+  y_axis_endpoint:
+  - 0.0
+  - 3.0
+  opposite_corner:
+  - 3.0
+  - 3.0
+field_origin_in_map:
+  x: 0.0
+  y: 0.0
+  yaw: 0.0
+field_size_m:
+  x: 3.0
+  y: 3.0
+measured_size_m:
+  x: 3.0
+  y: 3.0
+raw_wall_yaw_rad:
+  x: 0.0
+  y: 1.5707963267948966
+corrected_wall_yaw_rad:
+  x: 0.0
+  y: 1.5707963267948966
+raw_orthogonality_error_degrees: 0.0
+map_resolution_m: 0.01
+occupied_cell_count: 7180
+quality:
+  acceptance_limits:
+    side_length_tolerance_m: 0.01
+    max_origin_model_error_m: 0.01
+    max_yaw_model_error_degrees: 0.1
+    max_raw_orthogonality_error_degrees: 0.1
+  origin_to_start_distance_m: 0.0
+  model_corner_distance_m: 0.0
+  start_model_origin_error_m: 0.0
+  start_model_yaw_error_degrees: 0.0
+  handedness: 1.0
+  reasons: []
+detected_corners_map:
+- index: 0
+  x: 0.0
+  y: 0.0
+- index: 1
+  x: 3.0
+  y: 0.0
+- index: 2
+  x: 0.0
+  y: 3.0
+- index: 3
+  x: 3.0
+  y: 3.0
+notes:
+- 本报告验证手工几何与生成文件一致性，不代表雷达对实物的测量验收。
+- 正式导航前仍须在 RViz 中检查实时 LaserScan 与静态障碍重合。

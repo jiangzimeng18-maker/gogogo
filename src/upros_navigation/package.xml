@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>upros_navigation</name>
+  <version>0.0.0</version>
+  <description>Navigation and GMapping launch/configuration for the W2A restaurant task.</description>
+
+  <maintainer email="songg@todo.todo">songg</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <exec_depend>amcl</exec_depend>
+  <exec_depend>clear_costmap_recovery</exec_depend>
+  <exec_depend>costmap_2d</exec_depend>
+  <exec_depend>costmap_prohibition_layer</exec_depend>
+  <exec_depend>global_planner</exec_depend>
+  <exec_depend>navfn</exec_depend>
+  <exec_depend>gmapping</exec_depend>
+  <exec_depend>map_server</exec_depend>
+  <exec_depend>move_base</exec_depend>
+  <exec_depend>rotate_recovery</exec_depend>
+  <exec_depend>rviz</exec_depend>
+  <exec_depend>teb_local_planner</exec_depend>
+  <exec_depend>upros_lidar_filter</exec_depend>
+
+  <export/>
+</package>

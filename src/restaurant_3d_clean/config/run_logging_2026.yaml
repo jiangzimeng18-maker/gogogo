@@ -1,0 +1,22 @@
+# 持久化运行遥测。部署脚本只替换 src/ 和 scripts/，
+# 因此工作空间内的日志目录不会随源码更新被删除。
+sample_hz: 5.0
+# 每秒读取一次 /proc，记录导航、AMCL、雷达、RViz、rosbag 等各进程 CPU/RSS。
+cpu_sample_hz: 1.0
+tf_timeout_s: 0.05
+tf_stale_timeout_s: 1.0
+fsync_interval_s: 1.0
+terminal_grace_s: 0.5
+# 留空表示根据记录器所在的实际工作空间推导 logs/restaurant_2026_runs，
+# 即使仓库位于嵌套目录也能写入正确位置。
+log_root: ""
+event_topic: /restaurant_run/event
+cmd_vel_topic: /cmd_vel
+rosout_topic: /rosout_agg
+# 原始消息完整进入同目录 navigation_diagnostics.bag；以下主题同时生成 5Hz 摘要 CSV。
+scan_topic: /scan_filtered
+wheel_odom_topic: /wheel_odom
+# 与底盘配置一致，用于把车体线/角速度派生为真实左右轮线速度。
+wheel_track_m: 0.216
+amcl_pose_topic: /amcl_pose
+particlecloud_topic: /particlecloud

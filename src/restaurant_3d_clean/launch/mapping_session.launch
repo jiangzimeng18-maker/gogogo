@@ -1,0 +1,54 @@
+<launch>
+  <arg name="map_name" default="restaurant_field"/>
+  <arg name="alignment_report_name" default="restaurant_field.field.yaml"/>
+  <!-- 必须由启动脚本传入已经创建好的持久化会话目录。 -->
+  <arg name="diagnostics_log_dir"/>
+
+  <!--
+    诊断节点只订阅并落盘，不发布 /cmd_vel。它必须先于实车采样存在；
+    若日志目录不可写或诊断进程退出，则停止整场建图，避免再次得到无证据的坏图。
+  -->
+  <node pkg="restaurant_3d_clean" type="mapping_diagnostics_logger.py"
+        name="restaurant_mapping_diagnostics_logger" output="screen" required="true">
+    <param name="log_dir" value="$(arg diagnostics_log_dir)"/>
+    <!-- gmapping.launch 的过滤激光已把时间戳移到一圈扫描中点。 -->
+    <param name="filtered_scan_stamp_at_midpoint" value="true"/>
+  </node>
+
+  <!--
+    CSV 用于快速定位；rosbag 保留下列主题的原始消息，可在事后精确回放。
+    不启用压缩，避免弱电脑为了省磁盘而额外占用 CPU。
+  -->
+  <node pkg="rosbag" type="record" name="restaurant_mapping_rosbag_recorder"
+        output="screen" required="true"
+        args="--buffsize=256 --chunksize=768 -O $(arg diagnostics_log_dir)/mapping.bag /cmd_vel /wheel_odom /odom /robot_pose_ekf/odom_combined /imu/data /scan /scan_filtered /slam_gmapping/entropy /tf /tf_static /map /map_metadata /rosout_agg"/>
+
+  <!-- 建图只启动必要的 W2A 底盘、雷达、IMU、TF 和里程计，降低弱电脑负载。 -->
+  <include file="$(find upros_bringup)/launch/bringup_w2a.launch">
+    <arg name="start_camera" value="false"/>
+    <arg name="start_arm" value="false"/>
+  </include>
+
+  <!-- GMapping 使用 upros_lidar_filter 输出的 scan_filtered -->
+  <include file="$(find upros_navigation)/launch/gmapping.launch" />
+
+  <!-- 建图过程中同步从 /map 外框拟合严格正交的 field 坐标，并持续发布 TF。 -->
+  <node pkg="restaurant_3d_clean" type="restaurant_field_frame_aligner.py"
+        name="restaurant_field_frame_aligner" output="screen" launch-prefix="nice -n 5">
+    <rosparam command="load"
+              file="$(find restaurant_3d_clean)/config/field_frame_alignment.yaml"/>
+    <param name="capture_start_pose_from_tf" value="true"/>
+    <!-- 建系只用于现场预览，保存时会显式重算；20 秒一次避免与 GMapping 抢核。 -->
+    <param name="auto_recalculate_period_s" value="20.0"/>
+    <param name="publish_rate_hz" value="5.0"/>
+    <param name="report_file"
+           value="$(find upros_navigation)/maps/$(arg alignment_report_name)"/>
+  </node>
+
+  <!-- 建图专用 RViz 只显示地图、雷达、机器人和坐标标记，并降低调度优先级。 -->
+  <include file="$(find upros_navigation)/launch/view_nav.launch">
+    <arg name="rviz_config"
+         value="$(find restaurant_3d_clean)/rviz/mapping_diagnostics.rviz"/>
+    <arg name="launch_prefix" value="nice -n 10"/>
+  </include>
+</launch>

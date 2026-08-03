@@ -1,0 +1,39 @@
+port: /dev/zoo
+buadrate: 1000000
+
+# 电机编码器脉冲 64  1792
+motor_encoder: 64.0
+# 电机减速比
+motor_ratio: 90.0
+
+# 两轮差速参数
+diff_wheel_radius: 0.099
+diff_wheel_track: 0.216
+
+# 底盘驱动最终安全限幅与命令看门狗
+max_linear_mps: 0.5
+max_angular_rps: 1.5
+cmd_vel_timeout_s: 0.5
+
+# 读取 1~6 号舵机实际位置并发布；数组第 6 项是夹爪反馈，单位 0.1 度。
+servo_feedback_rate_hz: 20.0
+# 主控板不能可靠并发处理六舵机读取和舵机控制包；控制包前后各留一个 20Hz 周期。
+servo_command_guard_s: 0.05
+servo_feedback_resume_delay_s: 0.05
+servo_positions_topic: /servo_positions
+
+# tf变换frame
+base_frame: base_footprint
+odom_frame: odom_combined
+
+# 里程计原始信息话题
+odom_topic: wheel_odom
+# 是否发布tf变换
+publish_tf: false
+
+# 底盘移动话题
+cmd_vel_topic: /cmd_vel
+# 单个舵机控制话题
+cmd_single_servo_topic: single_servo_topic
+# 多个舵机控制话题
+cmd_multiple_servo_topic: multiple_servo_topic

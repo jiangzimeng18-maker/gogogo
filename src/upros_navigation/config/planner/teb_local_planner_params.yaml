@@ -1,0 +1,67 @@
+# 2026 餐厅赛项的 TEB 局部规划配置。
+#
+# 日常调试通常只需要看四组参数：速度、车体、避障距离、到点误差。
+# 同伦多路径、动态障碍预测、costmap 转换器和 TEB 振荡恢复当前都未启用，
+# 它们的附属参数使用程序默认值，不在本文件重复罗列。
+TebLocalPlannerROS:
+  # ==================== 速度与底盘类型 ====================
+  # 单位：线速度 m/s，角速度 rad/s，加速度 m/s² 或 rad/s²。
+  max_vel_x: 0.25
+  max_vel_x_backwards: 0.12
+  max_vel_y: 0.0
+  max_vel_theta: 0.60
+  acc_lim_x: 0.30
+  acc_lim_y: 0.0
+  acc_lim_theta: 0.60
+
+  # W2A 是差速底盘：允许原地转向，不按阿克曼模型约束。
+  min_turning_radius: 0.0
+  # 目标在身后时也先规划正向转身，避免整段倒车。
+  allow_init_with_backwards_motion: false
+
+  # ==================== 机器人外形 ====================
+  # 必须与 costmap 的 robot_radius 和路线预检半径保持一致。
+  footprint_model:
+    type: circular
+    radius: 0.15
+  odom_topic: odom
+  map_frame: map
+
+  # ==================== 避障距离 ====================
+  # 以下距离从 0.15m 实体圆外沿开始计算，不是从机器人中心计算。
+  # 1cm 是 TEB 的强避障目标；真实实体碰撞仍由圆形 footprint/costmap 拒绝。
+  min_obstacle_dist: 0.010
+  # 与强避障距离相等会关闭第二层低权重软缓冲，不再额外扩大安全圈。
+  inflation_dist: 0.010
+  include_costmap_obstacles: true
+  include_dynamic_obstacles: false
+  obstacle_poses_affected: 15
+
+  # ==================== 到点允许误差 ====================
+  # 3cm 明显小于 do 前最短 5cm 准备段，避免仍在准备点就被判定到达作业点。
+  # 带 do 的目标还会由任务节点独立复核最终 TF，二者共同阻止机械臂提前动作。
+  xy_goal_tolerance: 0.03
+  yaw_goal_tolerance: 0.12
+
+  # ==================== 轨迹精度与小电脑负载 ====================
+  # 0.45s 的时间分辨率和 3×3 次优化可降低低性能电脑负载。
+  dt_ref: 0.45
+  dt_hysteresis: 0.10
+  max_global_plan_lookahead_dist: 1.50
+  global_plan_overwrite_orientation: true
+  feasibility_check_no_poses: 5
+  no_inner_iterations: 3
+  no_outer_iterations: 3
+
+  # 设为 0 后，1cm 避障和速度上限不会再被统一额外增加/扣除 5mm。
+  penalty_epsilon: 0.0
+  obstacle_cost_exponent: 4
+  weight_obstacle: 100
+  # 强烈抑制长距离倒车；仍保留少量倒车用于近距离纠偏。
+  weight_kinematics_forward_drive: 50
+
+  # ==================== 当前明确关闭的功能 ====================
+  # 单线程只优化一条局部轨迹，避免弱电脑同时搜索多个拓扑路线。
+  enable_homotopy_class_planning: false
+  # move_base 已有恢复门禁；关闭 TEB 自身的左右摆动恢复，避免两套恢复互相干扰。
+  oscillation_recovery: false

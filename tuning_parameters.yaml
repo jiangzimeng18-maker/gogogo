@@ -1,0 +1,724 @@
+# =============================================================================
+# Robot Competition — 完赛时间优化·调参文件
+# =============================================================================
+#
+# ╔══════════════════════════════════════════════════════════════════════════════╗
+# ║  🎯 直行速度参数 (precision_approach — 所有路段统一使用)                      ║
+# ║  改这 8 个值决定全场移动速度。源文件: navigation_route_2026.yaml              ║
+# ╚══════════════════════════════════════════════════════════════════════════════╝
+#
+# ┌─ 旋转 ─────────────────────────────────────────────────────────────────────┐
+# │ rotation_max_rps:           0.5   ← 原地转最大角速度 (rad/s)，越大转越快    │
+# │ rotation_min_rps:           0.2   ← 最小角速度 (克服死区)，太大末端会抖      │
+# │ rotation_p_gain:            1.8   ← 旋转 P 增益，越大越猛但可能过冲          │
+# │ rotation_tolerance_deg:     2.0   ← 转到多少度算到位，放宽松少转几圈         │
+# └────────────────────────────────────────────────────────────────────────────┘
+# ┌─ 直走 ─────────────────────────────────────────────────────────────────────┐
+# │ translation_max_mps:        0.2   ← 直走最大速度 (m/s)，全场最重要的速度参数 │
+# │ translation_min_mps:        0.02  ← 最小速度 (克服死区)，太大末端冲过头      │
+# │ translation_p_gain:         1.0   ← 直走 P 增益 (m/s per m error)           │
+# │ translation_max_accel:      0.16  ← 最大加速度 (m/s²)，越大起步刹车越猛      │
+# └────────────────────────────────────────────────────────────────────────────┘
+#
+# 全路线: 1863°旋转 + 11.15m直走，18段，全部 precision_approach
+# =============================================================================
+#
+# 核心架构认知（前置知识）
+# ───────────────────────────────────────────────────────────────────────────
+# 系统有两种运动模式：
+#   normal      → TEB 规划器，速度快（0.25m/s），容差松（3~6cm），用于转运段
+#   precision   → PID 控制器，速度保守（0.20m/s），容差紧（1.5~2.5cm），用于操作段
+# 典型流程：...→ 2.1(normal 快速接近) → 2.2(precision 精确抓杯) → ...
+#
+# 提速的关键瓶颈是 dt_ref: 0.45
+#   TEB 每 0.45s 才放一个轨迹点 → 0.25m/s 下点间距 11cm
+#   接近目标 30cm 时只剩 2-3 个点 → 优化器来不及规划平滑刹车
+#   只提 max_vel_x 不提 dt_ref → 终点附近微振荡 → 触发 recovery → 反而更慢!
+#
+# 联动铁律（必须同时改，否则越调越慢）
+# ───────────────────────────────────────────────────────────────────────────
+#   max_vel_x ↑  →  dt_ref ↓  →  slowdown_distance_m ↑
+#   速度         →  规划分辨率  →  减速提前量
+#
+#   刹车距离对照（acc_lim_x=0.30，从高速刹到 0.1m/s）：
+#     0.25 → 0.10 m   0.30 → 0.17 m   0.35 → 0.19 m   0.40 → 0.25 m   0.45 → 0.32 m
+#   必须确保: 刹车距离 < slowdown_distance_m（当前 0.30m）
+# =============================================================================
+
+meta:
+  goal: "最小化完赛总时长"
+  total_route_points: 19
+  manipulation_points: 4     # 2 次抓杯 + 2 次扔垃圾
+  normal_transit_segments: 15
+  current_estimated_total_time: "未知（请用 run_logging 日志推算）"
+
+# ============================================================================
+# ★★★ 优先级 P0 — 纯等待死时间（零风险，改了立刻省时间）★★★
+# ============================================================================
+# 这些参数是机器人故意"停下来等"的时间，不影响运动精度和稳定性。
+# 每减少 0.1s = 整条路线累计省 0.1×出现次数 秒。
+# ============================================================================
+
+p0_dead_wait_times:
+
+  - name: timing.action_arrival.settle_s
+    current: 0.3
+    suggested: [0.3, 0.2, 0.1]
+    unit: s
+    occurs: "每个路点到达后（~19次）"
+    saving_per_occurrence: "0.2~0.4"
+    total_saving: "3.8~7.6s"
+    risk: none
+    note: "到达后零速稳定时间。正常路点容差本就宽松，不需要长停顿。"
+    source: navigation_route_2026.yaml -> motion_control/common/action_arrival
+
+  - name: timing.arm.arm_settle_s
+    current: 0.3
+    suggested: [0.3, 0.2]
+    unit: s
+    occurs: "每次机械臂运动后（抓杯×2 + 扔垃圾×2 + 中间动作若干，~6~8次）"
+    saving_per_occurrence: "0.2~0.3"
+    total_saving: "1.2~2.4s"
+    risk: low
+    note: "机械臂运动完成=servo已到位，额外等待只是保守。"
+    source: restaurant_2026.yaml
+
+  - name: timing.arm.grip_settle_s
+    current: 0.4
+    suggested: [0.4, 0.3]
+    unit: s
+    occurs: "每次夹爪开合后（抓×2 + 放×2 = 4次）"
+    saving_per_occurrence: "0.2~0.3"
+    total_saving: "0.8~1.2s"
+    risk: low
+    note: "夹爪动作极快，0.6s 非常保守。"
+    source: restaurant_2026.yaml
+
+  - name: timing.arm.pick_path_final_settle_s
+    current: 0.2
+    suggested: [0.2, 0.1]
+    unit: s
+    occurs: "每个抓取路径完成后（~4次）"
+    saving_per_occurrence: "0.1~0.2"
+    total_saving: "0.4~0.8s"
+    risk: low
+    source: restaurant_2026.yaml
+
+  - name: speed.precision_approach.rotation_settle_s
+    current: 0.15
+    suggested: [0.15, 0.10]
+    unit: s
+    occurs: "精密段旋转完成后（每精密段 2 次旋转 × 8 个精密段 = 16 次）"
+    saving_per_occurrence: "0.05~0.10"
+    total_saving: "0.8~1.6s"
+    risk: low
+    note: "旋转 P 控制器 tolerance=2° 已经保证了到位精度。"
+    source: navigation_route_2026.yaml -> precision_approach/rotation
+
+  - name: timing.action_arrival.localization_refresh_timeout_s
+    current: 1.0
+    suggested: [1.0, 0.8]
+    unit: s
+    occurs: "每个动作点到达后（~4~6 个关键点）"
+    saving_per_occurrence: "0.5~0.7"
+    total_saving: "2.0~4.2s"
+    risk: low
+    note: "3 次 nomotion update 不需要 1.5s，AMCL 更新周期远小于此。"
+    source: navigation_route_2026.yaml -> motion_control/common/action_arrival
+
+  - name: timing.action_arrival.localization_refresh_count
+    current: 2
+    suggested: [2, 1]
+    unit: count
+    occurs: "每个动作点到达后"
+    total_saving: "配合上面 localization_refresh_timeout_s 可达 3~6s"
+    risk: low
+    source: navigation_route_2026.yaml -> motion_control/common/action_arrival
+
+  - name: timing.vision.post_pulse_timeout_s
+    current: 0.80
+    suggested: [0.80, 0.60]
+    unit: s
+    occurs: "视觉对准每次脉冲后（~4~8 次）"
+    saving_per_occurrence: "0.4~0.6"
+    total_saving: "1.6~4.8s"
+    risk: low
+    note: "4 帧采集不需要 1.2s，相机通常 30fps。"
+    source: restaurant_2026.yaml -> vision
+
+# ============================================================================
+# ★★★ 优先级 P1 — 转运速度提升（低风险，必须联动 dt_ref）★★★
+# ============================================================================
+# 这部分直接影响 15 段转运的时间（占总路程的 ~70%）。
+# 每提高 0.05 m/s，全场转运节省约 (15段 × avg_distance) × (1/old_speed - 1/new_speed)
+# ⚠ 铁律：max_vel_x 每提高 0.05，dt_ref 必须降低 0.05~0.10 ⚠
+# ============================================================================
+
+p1_transit_speed:
+
+  - name: teb_local_planner.max_vel_x
+    current: 0.35
+    suggested: [0.30, 0.35, 0.40]
+    unit: m/s
+    risk: low
+    effect: "最大前向速度。这是全场转运时间的最大单一影响因素。"
+    companion_must: # 必须同时改！
+      - "teb_local_planner.dt_ref: 0.45 → 0.25~0.30（规划分辨率，核心联动）"
+      - "speed.normal_navigation.approach_slowdown_distance_m: 0.30 → 0.35~0.40（提前减速）"
+    companion_should:
+      - "move_base.controller_frequency: 5.0 → 8.0~10.0（控制频率跟上速度）"
+      - "teb_local_planner.max_vel_theta: 0.60 → 0.70~0.80（角速度跟上）"
+      - "teb_local_planner.xy_goal_tolerance: 0.03 → 0.04~0.05（放宽容差防振荡）"
+    brake_distance: # 从该速度刹到 0.1m/s 所需距离 (acc_lim_x=0.30)
+      "0.25": "0.10 m ✅ 远小于 slowdown 0.30m"
+      "0.30": "0.17 m ✅"
+      "0.35": "0.19 m ✅ 边界"
+      "0.40": "0.25 m ⚠ 接近极限"
+      "0.45": "0.32 m ❌ 超过减速区"
+    source: upros_navigation/config/planner/teb_local_planner_params.yaml
+
+  - name: teb_local_planner.dt_ref
+    current: 0.30
+    suggested: [0.30, 0.25, 0.20]
+    unit: s
+    risk: low
+    effect: |
+      TEB 轨迹点时间间隔。这是"隐藏的速度瓶颈"！
+      当前 0.45s → 在 0.25m/s 下点间距 11cm → 30cm 减速区只剩 2~3 个点。
+      降到 0.25 → 同速度下点间距 6cm → 减速区有 5 个点 → 平滑刹车。
+      代价：CPU 略高，但 5Hz 控制循环完全够用。
+    note: "原注释说 0.45 是'降低低性能电脑负载'。如果你的工控机不太差，放心降。"
+    source: upros_navigation/config/planner/teb_local_planner_params.yaml
+
+  - name: teb_local_planner.max_vel_theta
+    current: 0.80
+    suggested: [0.70, 0.80, 0.90]
+    unit: rad/s
+    risk: low
+    effect: "最大角速度。转运段原地转和转弯的时间直接减半。"
+    companion_must: []
+    companion_should:
+      - "teb_local_planner.acc_lim_theta: 0.60 → 0.80~1.0（角加速跟上）"
+    source: upros_navigation/config/planner/teb_local_planner_params.yaml
+
+  - name: teb_local_planner.acc_lim_x
+    current: 0.35
+    suggested: [0.35, 0.40]
+    unit: m/s^2
+    risk: low
+    effect: "线加速度。提高后刹车更猛、起步更快，省下加速段时间。"
+    source: upros_navigation/config/planner/teb_local_planner_params.yaml
+
+  - name: teb_local_planner.acc_lim_theta
+    current: 0.60
+    suggested: [0.80, 1.00]
+    unit: rad/s^2
+    risk: low
+    effect: "角加速度。配合 max_vel_theta 提速，旋转更快到位。"
+    source: upros_navigation/config/planner/teb_local_planner_params.yaml
+
+  - name: speed.normal_navigation.approach_slowdown_distance_m
+    current: 0.35
+    suggested: [0.35, 0.40, 0.50]
+    unit: m
+    risk: none
+    effect: "提前开始减速窗口。配合 max_vel_x 提速使用。"
+    note: "增大这个值不增加路程，只是更早降速。刹车距离必须小于这个值!"
+    source: navigation_route_2026.yaml -> normal_navigation
+
+  - name: speed.normal_navigation.approach_max_linear_mps
+    current: 0.12
+    suggested: [0.12, 0.15]
+    unit: m/s
+    risk: low
+    effect: "减速区内的限速。稍微提高可减少减速区时间。"
+    source: navigation_route_2026.yaml -> normal_navigation
+
+# ============================================================================
+# ★★★ 优先级 P2 — 精密段速度提升（中低风险）★★★
+# ============================================================================
+# 精密段（precision_approach）用 PID 控制器，有天然刹车特性（P 控制=距离越小越慢）。
+# 提速度比 TEB 安全得多。但容差紧，需小幅尝试。
+# ============================================================================
+
+p2_precision_speed:
+
+  - name: speed.precision_approach.rotation_max_angular_rps
+    current: 0.5
+    suggested: [0.6, 0.7, 0.8]
+    unit: rad/s
+    risk: low
+    effect: "精密段旋转速度。P 控制器会随误差减小自然降速，不会过冲。"
+    companion_should:
+      - "speed.precision_approach.rotation_max_accel_rps2: 1.0 → 1.2~1.5"
+    source: navigation_route_2026.yaml -> precision_approach/rotation
+
+  - name: speed.precision_approach.rotation_min_angular_rps
+    current: 0.2
+    suggested: [0.15, 0.12]
+    unit: rad/s
+    risk: low
+    effect: "最小角速度（克服死区）。降低后在小误差时不会'冲过头'，反而减少修正次数。"
+    note: "这看起来'降速'，实际省时间——避免在目标附近反复超调。"
+    source: navigation_route_2026.yaml -> precision_approach/rotation
+
+  - name: speed.precision_approach.translation_max_linear_mps
+    current: 0.20
+    suggested: [0.25, 0.30]
+    unit: m/s
+    risk: medium
+    effect: "精密段最大平移速度。P=1.0 保证自然减速，加速提这个比提 TEB 更安全。"
+    companion_should:
+      - "speed.precision_approach.translation_max_accel_mps2: 0.16 → 0.20~0.25"
+    source: navigation_route_2026.yaml -> precision_approach/translation
+
+  - name: speed.precision_approach.translation_min_linear_mps
+    current: 0.02
+    suggested: [0.015, 0.01]
+    unit: m/s
+    risk: low
+    effect: "最小前向速度。降低让末端更精确（最后的微小距离不会用过高速度冲）。"
+    source: navigation_route_2026.yaml -> precision_approach/translation
+
+  - name: speed.precision_approach.control_frequency_hz
+    current: 20.0
+    suggested: [30.0, 40.0]
+    unit: Hz
+    risk: low
+    effect: "控制循环频率。更高的频率 → 更密集的速度指令 → 更平滑的 P 控制曲线。"
+    source: navigation_route_2026.yaml -> precision_approach
+
+  - name: speed.precision_approach.rotation_p_gain
+    current: 1.8
+    suggested: [2.0, 2.2]
+    unit: "rad/s per rad error"
+    risk: medium
+    effect: "旋转 P 增益。提高 → 大误差时转得更快，小误差时自然慢。"
+    note: "不要超过 2.5，否则可能过冲振荡。"
+    source: navigation_route_2026.yaml -> precision_approach/rotation
+
+  - name: speed.precision_approach.translation_p_gain
+    current: 1.0
+    suggested: [1.2, 1.5]
+    unit: "m/s per m error"
+    risk: medium
+    effect: "平移 P 增益。提高 → 同样距离下速度更快，但仍有自然减速特性。"
+    source: navigation_route_2026.yaml -> precision_approach/translation
+
+# ============================================================================
+# ★★★ 优先级 P3 — TEB / 路点容差放宽（中风险）★★★
+# ============================================================================
+# 放宽容差 → TEB 更快宣布"到了" → 减少末端微调时间。
+# 注意：正常路点用 TEB 容差，精密路点用 PID 容差，两者独立。
+# ============================================================================
+
+p3_tolerances:
+
+  - name: tolerances.teb.xy_goal_tolerance_m
+    current: 0.03
+    suggested: [0.04, 0.05, 0.06]
+    unit: m
+    risk: medium
+    effect: "TEB 宣布到达的位置容差。放宽 → TEB 在目标附近少磨蹭。"
+    note: |
+      这只影响 normal 模式路点。精密段不受此参数影响。
+      3cm 本来就小于大部分 normal 路点的 pos_tol（4~6cm），放宽松不会导致路点检查失败。
+    source: teb_local_planner_params.yaml
+
+  - name: tolerances.teb.yaw_goal_tolerance_rad
+    current: 0.12
+    suggested: [0.15, 0.18, 0.20]
+    unit: rad
+    risk: low
+    effect: "TEB 偏航容差。0.12rad ≈ 7°，放宽到 0.18 ≈ 10° 可减少旋转修正。"
+    note: "多数 normal 路点的 yaw_tol 是 15~30°，7° 太保守了。"
+    source: teb_local_planner_params.yaml
+
+  - name: "route_points.*.pos_tol（正常模式）"
+    current: "0.04~0.06（各点不同）"
+    suggested: "统一 +0.02（如 0.04 → 0.06，0.06 → 0.08）"
+    unit: m
+    risk: low
+    effect: "路点位置容差。配合 TEB 容差放宽，减少到达检查失败重试。"
+    note: "只改 normal 模式点（1.1~5.1, 7.3~7.4），精密点不要动!"
+    source: navigation_route_2026.yaml -> route
+
+  - name: speed.precision_approach.rotation_tolerance_deg
+    current: 2.0
+    suggested: [2.5, 3.0]
+    unit: deg
+    risk: medium
+    effect: "精密段旋转到位容差。放宽 → 少转几圈微调。"
+    note: "2.0° 对抓取来说可能太严了，3° 通常足够。观察抓取成功率决定。"
+    source: navigation_route_2026.yaml -> precision_approach/rotation
+
+# ============================================================================
+# ★★★ 优先级 P4 — 超时缩减（中风险，节省故障等待时间）★★★
+# ============================================================================
+# 超时参数决定了系统在异常情况下"等多久才放弃"。
+# 缩减这些值不会让正常流程变快，但能让故障恢复更快触发（前提是你的定位/导航可靠）。
+# ============================================================================
+
+p4_timeouts:
+
+  - name: speed.normal_navigation.goal_timeout_s
+    current: 25.0
+    suggested: [18.0, 15.0]
+    unit: s
+    risk: medium
+    effect: "单点导航超时。如果某个路点卡住，25s 后才放弃，太久了。"
+    note: "正常路点完成时间应该远小于 25s。如果你发现经常触发此超时，说明有别的问题。"
+    source: navigation_route_2026.yaml -> normal_navigation
+
+  - name: timing.startup.localization_timeout_s
+    current: 20.0
+    suggested: [10.0, 8.0]
+    unit: s
+    risk: medium
+    effect: "启动时 AMCL 定位收敛超时。如果每次都能在 5s 内收敛，20s 纯属浪费。"
+    source: navigation_route_2026.yaml
+
+  - name: timing.startup.startup_timeout_s
+    current: 20.0
+    suggested: [10.0, 8.0]
+    unit: s
+    risk: low
+    effect: "等待 move_base / 机械臂服务就绪。各种服务通常在 3~5s 就 ready。"
+    source: navigation_route_2026.yaml
+
+  - name: timing.startup.map_timeout_s
+    current: 15.0
+    suggested: [8.0, 5.0]
+    unit: s
+    risk: low
+    effect: "等待 /map 首条消息。map_server 启动极快。"
+    source: navigation_route_2026.yaml
+
+  - name: timing.vision.alignment_timeout_s
+    current: 25.0
+    suggested: [18.0, 15.0]
+    unit: s
+    risk: medium
+    effect: "视觉引导底盘移动总时间预算。正常 5~10s 内完成。"
+    source: restaurant_2026.yaml
+
+  - name: timing.vision.tag_timeout_s
+    current: 8.0
+    suggested: [5.0, 4.0]
+    unit: s
+    risk: medium
+    effect: "单次抓取标签检测总超时。如果标签清晰可见，1~2s 就够。"
+    source: restaurant_2026.yaml
+
+  - name: timing.vision.final_verification_timeout_s
+    current: 12.0
+    suggested: [8.0, 6.0]
+    unit: s
+    risk: medium
+    effect: "零速最终验证时间预算。"
+    source: restaurant_2026.yaml
+
+  - name: speed.precision_approach.rotation_timeout_s
+    current: 8.0
+    suggested: [5.0, 4.0]
+    unit: s
+    risk: low
+    effect: "单次精密旋转阶段超时。一个原地旋转不可能需要 8 秒。"
+    source: navigation_route_2026.yaml -> precision_approach/rotation
+
+  - name: timing.arm.arm_service_timeout_s
+    current: 25.0
+    suggested: [15.0, 12.0]
+    unit: s
+    risk: low
+    effect: "机械臂 ROS 服务看门狗。正常 servo 响应毫秒级。"
+    source: restaurant_2026.yaml
+
+# ============================================================================
+# ★★★ 优先级 P5 — 恢复策略压缩（中高风险）★★★
+# ============================================================================
+# 这些参数控制系统在遇到问题时"多努力地尝试恢复"。
+# 缩减意味着更快放弃当前方案、换种方式重试。对你的系统可靠性有信心就可以压。
+# ============================================================================
+
+p5_recovery:
+
+  - name: localization_recovery.stall.timeout_s
+    current: 12.0
+    suggested: [8.0, 6.0]
+    unit: s
+    risk: medium
+    effect: "导航卡顿后等 12s 才取消目标。减到 6~8s 更快触发恢复。"
+    source: localization_recovery_2026.yaml
+
+  - name: move_base.controller_patience
+    current: 3.0
+    suggested: [2.0, 1.5]
+    unit: s
+    risk: medium
+    effect: "控制器失败后等待时间。减少可更快触发恢复行为。"
+    source: move_base_params.yaml
+
+  - name: move_base.planner_patience
+    current: 3.0
+    suggested: [2.0, 1.5]
+    unit: s
+    risk: medium
+    effect: "规划失败后等待时间。"
+    source: move_base_params.yaml
+
+  - name: failure_strategy.same_goal_retries
+    current: 1
+    suggested: [0]
+    unit: count
+    risk: high
+    effect: "失败后重试同一目标次数。设为 0 直接进回溯，不浪费时间硬试。"
+    note: "仅在定位/建图质量好时考虑。"
+    source: navigation_route_2026.yaml -> failure_recovery
+
+  - name: failure_recovery.refresh_timeout_s
+    current: 1.2
+    suggested: [0.8, 0.6]
+    unit: s
+    risk: low
+    effect: "恢复时等待新扫描+代价地图刷新。扫描通常 10Hz，0.6s 足够。"
+    source: navigation_route_2026.yaml -> failure_recovery
+
+  - name: localization_recovery.wheel_stop.stop_timeout_s
+    current: 3.0
+    suggested: [2.0, 1.5]
+    unit: s
+    risk: low
+    effect: "等待车轮停止超时。车轮从 0.25m/s 刹停不到 1s。"
+    source: localization_recovery_2026.yaml
+
+  - name: localization_recovery.wheel_stop.recovery_retry_wait_s
+    current: 0.25
+    suggested: [0.15, 0.10]
+    unit: s
+    risk: low
+    effect: "恢复重试等待间隔。"
+    source: localization_recovery_2026.yaml
+
+# ============================================================================
+# ★★★ 优先级 P6 — 视觉对准加速（中风险）★★★
+# ============================================================================
+# 视觉对准是整个流程中最耗时的环节之一（每轮抓取需对准 1~2 次）。
+# ============================================================================
+
+p6_vision:
+
+  - name: speed.vision_alignment.max_linear_mps
+    current: 0.06
+    suggested: [0.08, 0.10]
+    unit: m/s
+    risk: medium
+    effect: "视觉对准最大线速度。当前 0.06 非常保守，用 P 控制自然减速。"
+    companion_should:
+      - "speed.vision_alignment.max_angular_rps: 0.35 → 0.40~0.45"
+      - "speed.vision_alignment.min_linear_mps: 0.06 → 0.04~0.05"
+    source: restaurant_2026.yaml -> vision
+
+  - name: speed.vision_alignment.max_angular_rps
+    current: 0.35
+    suggested: [0.40, 0.50]
+    unit: rad/s
+    risk: medium
+    effect: "视觉对准最大角速度。"
+    source: restaurant_2026.yaml -> vision
+
+  - name: speed.vision_alignment.distance_gain
+    current: 0.35
+    suggested: [0.45, 0.55]
+    unit: "m/s per m error"
+    risk: medium
+    effect: "视觉距离 P 增益。提高 → 距离误差大时更快靠近。"
+    source: restaurant_2026.yaml -> vision
+
+  - name: timing.vision.measurement_frames
+    current: 10
+    suggested: [8, 6]
+    unit: frames
+    risk: medium
+    effect: "中值测量帧数。减到 6~8 帧质量通常够用，省下采集时间。"
+    source: restaurant_2026.yaml -> vision
+
+  - name: timing.vision.tag_batch_max_gap_s
+    current: 0.50
+    suggested: [0.30, 0.25]
+    unit: s
+    risk: medium
+    effect: "连续批次中标签帧最大间隔。收紧 → 更快判定批次结束。"
+    source: restaurant_2026.yaml -> vision
+
+  - name: timing.vision_pulse.post_pulse_frames
+    current: 4
+    suggested: [3, 2]
+    unit: frames
+    risk: medium
+    effect: "每次脉冲后采集帧数。配合 post_pulse_timeout_s 减少。"
+    source: restaurant_2026.yaml -> vision
+
+  - name: timing.vision_coarse.linear_pulse_max_s
+    current: 0.80
+    suggested: [0.50, 0.40]
+    unit: s
+    risk: medium
+    effect: "粗对准线脉冲最大持续时间。远距离时一次脉冲 0.8s 太长。"
+    source: restaurant_2026.yaml -> vision
+
+  - name: timing.vision_coarse.angular_pulse_max_s
+    current: 0.45
+    suggested: [0.30, 0.25]
+    unit: s
+    risk: medium
+    effect: "粗对准角脉冲最大持续时间。"
+    source: restaurant_2026.yaml -> vision
+
+# ============================================================================
+# ★★★ 优先级 P7 — 撤退与垃圾桶（低风险，省小时间）★★★
+# ============================================================================
+
+p7_retreat_bin:
+
+  - name: speed.post_action.retreat_speed_mps
+    current: 0.12
+    suggested: [0.15, 0.18]
+    unit: m/s
+    risk: low
+    effect: "机械臂动作后撤退速度。只是退一小段，可以更快。"
+    source: restaurant_2026.yaml -> post_action
+
+  - name: speed.trash_bin.approach_speed_mps
+    current: 0.06
+    suggested: [0.08, 0.10]
+    unit: m/s
+    risk: low
+    effect: "逼近垃圾桶速度。"
+    source: restaurant_2026.yaml -> trash_bin
+
+  - name: timing.post_action_sensor.post_action_sensor_timeout_s
+    current: 1.2
+    suggested: [0.8, 0.6]
+    unit: s
+    risk: low
+    effect: "机械臂动作后等扫描。"
+    source: restaurant_2026.yaml
+
+# ============================================================================
+# ★★★ 优先级 P8 — 振荡 / 恢复监控调优（调好后不改）★★★
+# ============================================================================
+
+p8_oscillation_guard:
+
+  - name: move_base.oscillation_timeout
+    current: 10.0
+    suggested: [6.0, 5.0]
+    unit: s
+    risk: medium
+    effect: "振荡检测时间窗。10s 太长——如果真在振荡，早该恢复了。"
+    note: "提速后如果日志里 oscillation recovery 触发增多，把这个值加大（不要减小）。如果从未触发，减小无影响。"
+    source: move_base_params.yaml
+
+  - name: move_base.oscillation_distance
+    current: 0.05
+    suggested: [0.03, 0.04]
+    unit: m
+    risk: medium
+    effect: "振荡检测位移阈值。收紧 → 更容易检测到微振荡。"
+    note: "提速后如果有微振荡但 oscillation 检测不到，把这个值减小。"
+    source: move_base_params.yaml
+
+# ============================================================================
+# 联动关系速查表（调参前必读）
+# ============================================================================
+coupling_guide:
+  # 当你提高...            必须同时调整...              否则...
+  "max_vel_x ↑":           ["dt_ref ↓",                 "终点附近振荡 → recovery → 更慢",
+                            "slowdown_distance_m ↑"]
+  "max_vel_theta ↑":       ["acc_lim_theta ↑",           "旋转达不到目标速度"]
+  "max_linear_speed (精密) ↑": ["translation_max_accel_mps2 ↑", "刹车距离变长，可能冲过容差"]
+  "rotation_max_angular_rps ↑": ["rotation_max_accel_rps2 ↑",  "同上"]
+  "xy_goal_tolerance ↑":   ["路点 pos_tol 同步放宽",     "TEB 到了但路点检查失败"]
+  "precision 容差放宽":    ["路点精密段 pos_tol 同步放宽", "PID 完成但路点检查失败"]
+
+# ============================================================================
+# 推荐调参实验序列
+# ============================================================================
+experiment_plan:
+  round_1:  # 最安全，预期省 10~15s
+    description: "纯等待时间削减"
+    changes:
+      - "timing.action_arrival.settle_s: 0.5 → 0.2"
+      - "timing.arm.arm_settle_s: 0.5 → 0.3"
+      - "timing.arm.grip_settle_s: 0.6 → 0.4"
+      - "timing.action_arrival.localization_refresh_timeout_s: 1.5 → 0.8"
+      - "timing.action_arrival.localization_refresh_count: 3 → 2"
+    test: "完整跑一次，确认抓取成功率和之前一样"
+
+  round_2:  # 转运提速，预期省 8~15s
+    description: "TEB 速度小幅提升 + dt_ref 联动"
+    changes:
+      - "teb_local_planner.max_vel_x: 0.25 → 0.30"
+      - "teb_local_planner.dt_ref: 0.45 → 0.30"
+      - "teb_local_planner.max_vel_theta: 0.60 → 0.70"
+      - "speed.normal_navigation.approach_slowdown_distance_m: 0.30 → 0.35"
+      - "teb_local_planner.xy_goal_tolerance: 0.03 → 0.04"
+    test: "完整跑一次，观察日志中 oscillation recovery 和 stall recovery 触发次数"
+
+  round_3:  # 精密段加速，预期省 5~10s
+    description: "精密段 PID 提速"
+    changes:
+      - "speed.precision_approach.rotation_max_angular_rps: 0.5 → 0.7"
+      - "speed.precision_approach.translation_max_linear_mps: 0.20 → 0.25"
+      - "speed.precision_approach.rotation_p_gain: 1.8 → 2.0"
+      - "speed.precision_approach.translation_max_accel_mps2: 0.16 → 0.20"
+      - "speed.precision_approach.rotation_tolerance_deg: 2.0 → 2.5"
+    test: "重点观察精密段是否触发 heading_abort 或 lateral_abort"
+
+  round_4:  # 视觉加速，预期省 5~8s
+    description: "视觉对准速度提升"
+    changes:
+      - "speed.vision_alignment.max_linear_mps: 0.06 → 0.08"
+      - "speed.vision_alignment.distance_gain: 0.35 → 0.50"
+      - "timing.vision.measurement_frames: 10 → 7"
+      - "timing.vision.tag_timeout_s: 8.0 → 5.0"
+    test: "确认视觉对准成功率不下降"
+
+  round_5:  # 超时与恢复收尾，预期省 5~10s（仅在故障时）
+    description: "超时缩减 + 恢复策略压缩"
+    changes:
+      - "speed.normal_navigation.goal_timeout_s: 25.0 → 15.0"
+      - "localization_recovery.stall.timeout_s: 12.0 → 8.0"
+      - "move_base.controller_patience: 3.0 → 2.0"
+      - "timing.startup.localization_timeout_s: 20.0 → 10.0"
+    test: "故意制造一次定位丢失场景，确认恢复行为仍有效"
+
+# ============================================================================
+# 参数源文件映射（改实际 YAML 时对照查找）
+# ============================================================================
+source_file_map:
+  teb_local_planner: "src/upros_navigation/config/planner/teb_local_planner_params.yaml"
+  move_base: "src/upros_navigation/config/move_base_params.yaml"
+  navigation_route: "src/restaurant_3d_clean/config/navigation_route_2026.yaml"
+  restaurant: "src/restaurant_3d_clean/config/restaurant_2026.yaml"
+  localization_recovery: "src/restaurant_3d_clean/config/localization_recovery_2026.yaml"
+  costmap_common: "src/upros_navigation/config/costmap/costmap_common_params.yaml"
+  local_costmap: "src/upros_navigation/config/costmap/local_costmap_params.yaml"
+  global_costmap: "src/upros_navigation/config/costmap/global_costmap_params.yaml"
+  base_driver: "src/upros_hardware/zoo_bringup/params/base_params_with_imu_w2a.yaml"
+  tags: "src/restaurant_3d_clean/config/tags_2026.yaml"
+  field_alignment: "src/restaurant_3d_clean/config/field_frame_alignment.yaml"
+  run_logging: "src/restaurant_3d_clean/config/run_logging_2026.yaml"
+
+# ============================================================================
+# 不改的参数（几何/物理/标定）
+# ============================================================================
+# 这些参数影响系统正确性，改为错误值会导致抓取失败或定位漂移，不要动：
+#   - geometry.* (场地尺寸、标签/物体几何、机械臂运动学、底盘物理参数)
+#   - apriltag.* (标签检测参数，除非换标签)
+#   - field_calibration.* (场地标定，除非重新建图)
+#   - geometry.reference_points.* (物体的物理位置)
+#   - servo_limits.* (舵机硬限制)
+#   - costmap.common.robot_radius (除非换底盘)
+#   - localization_recovery.scan_matching.* (定位匹配算法参数，精密调过)

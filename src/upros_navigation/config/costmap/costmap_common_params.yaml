@@ -1,0 +1,36 @@
+# 全局和局部 costmap 共用的车体与传感器配置。
+# 日常调试重点只看：车体半径、膨胀半径、雷达有效距离。
+
+# ==================== 机器人实体外形 ====================
+# W2A 在机械臂回收姿态下按半径 0.15m 的圆建模。
+# 若机械臂、线束或其他结构超出该圆，必须按实测最外沿同步增大本值。
+robot_radius: 0.15
+footprint_padding: 0.0
+
+# ==================== 障碍物膨胀 ====================
+inflation_layer:
+  enabled: true
+  # 与实体半径相等：只保留真实车体碰撞区，不增加车体外软缓冲。
+  # 绝对不能写成 0.01；该值是“障碍物到机器人中心”的总半径。
+  inflation_radius: 0.15
+
+# ==================== 静态地图 ====================
+static_layer:
+  enabled: true
+  map_topic: map
+  track_unknown_space: true
+  trinary_costmap: true
+
+# ==================== 实时雷达障碍 ====================
+obstacle_layer:
+  enabled: true
+  combination_method: 1
+  track_unknown_space: true
+  obstacle_range: 2.5
+  raytrace_range: 3.0
+  observation_sources: scan
+  scan:
+    topic: scan_filtered
+    data_type: LaserScan
+    clearing: true
+    marking: true

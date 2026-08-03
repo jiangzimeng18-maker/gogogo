@@ -1,0 +1,108 @@
+# 比赛期间自动定位复核与恢复参数。
+#
+# 工作方式：机器人只在停车后抽取少量激光束，与静态地图占用栅格做局部匹配；
+# 当前位姿明显错位时，才在当前 AMCL 位姿附近搜索并向 /initialpose 发布一个
+# 有界候选。候选必须经过“唯一性、完整车体净空、重新收敛和连续新雷达复核”
+# 才会被采用。这里不启用全地图随机重定位，也不会发布 /cmd_vel。
+localization_recovery:
+  enabled: true
+
+  # 连续这么久没有明显靠近目标，就提前取消本次 move_base 目标并进入自动恢复。
+  stall_timeout_s: 12.0
+  # 位置或角度任一项达到该变化即视为仍有进展，重新计时。
+  stall_progress_m: 0.025
+  stall_progress_deg: 5.0
+
+  # 每次最多均匀抽取多少束激光；120 束与 AMCL 当前配置一致，降低弱电脑负载。
+  maximum_scan_beams: 120
+  minimum_valid_beams: 45
+  scan_minimum_range_m: 0.12
+  scan_maximum_range_m: 4.50
+  scan_stale_timeout_s: 0.60
+
+  # 到站后先发布零速，但只有 /wheel_odom 的车体线/角速度与派生左右轮速
+  # 连续满足以下门限，才宣布“真实停车”。所有评分扫描必须晚于该时刻。
+  # 局部网格搜索会分块处理 ROS 回调，并在发布候选前强制取得一帧晚于搜索
+  # 开始的新鲜零轮速；此陈旧门槛只表示真实订阅断流，不能当作搜索耗时预算放宽。
+  wheel_track_m: 0.216
+  wheel_odom_stale_timeout_s: 0.30
+  stationary_linear_speed_mps: 0.010
+  stationary_angular_speed_rps: 0.030
+  stationary_wheel_speed_mps: 0.015
+  wheel_stable_hold_s: 0.25
+  wheel_stop_timeout_s: 3.0
+
+  # 快速检查只取停车后的 3 帧；只有整批可疑才进入约 1s 的深度检查并取 5 帧。
+  quick_scan_count: 3
+  deep_scan_count: 5
+  relocalization_stop_hold_s: 1.0
+
+  # 多帧同时检查 AMCL map 位姿是否继续跳动，以及连续 odom 是否真的静止。
+  scan_pose_stability_m: 0.025
+  scan_pose_stability_yaw_deg: 2.0
+  stationary_odom_motion_m: 0.008
+  stationary_odom_motion_yaw_deg: 1.0
+
+  # “地图匹配良好”的双门限：不能只相信 AMCL 自报的很小协方差。
+  endpoint_match_distance_m: 0.05
+  good_match_fraction: 0.75
+  good_mean_distance_m: 0.04
+  distance_cap_m: 0.40
+  trimmed_fraction: 0.85
+  unmatched_penalty_m: 0.12
+
+  # 次级“稳定近似通过”先保留代码分支但正式关闭。必须先用 5.3→6.1
+  # 重复测试确定门槛，不能借此直接降低上面的正式 75%。
+  stable_approximate_enabled: false
+  stable_approximate_match_fraction: 0.68
+  stable_approximate_mean_distance_m: 0.04
+
+  # 无法证明安全时持续零速并使用后续新扫描重试；本值只是两轮间隔，不是重试上限。
+  recovery_retry_wait_s: 0.25
+
+  # 候选相对当前位姿至少改善一项，避免在本来正确时反复改定位。
+  minimum_mean_improvement_m: 0.025
+  minimum_fraction_improvement: 0.20
+  translation_prior_weight: 0.02
+  yaw_prior_weight: 0.01
+
+  # 两个相隔较远的候选同样好时拒绝自动写入，防止对称场地误跳到另一条走廊。
+  ambiguity_cost_margin: 0.008
+  ambiguity_distinct_xy_m: 0.08
+  ambiguity_distinct_yaw_deg: 4.0
+
+  # 首轮搜索；覆盖本次日志确认的约 0.12m 渐进漂移。
+  coarse_search_xy_m: 0.20
+  coarse_search_xy_step_m: 0.02
+  coarse_search_yaw_deg: 12.0
+  coarse_search_yaw_step_deg: 2.0
+
+  # 首轮无唯一解时允许再做一次仍受路线先验约束的扩大搜索，不做全局撒粒子。
+  expanded_search_xy_m: 0.35
+  expanded_search_xy_step_m: 0.025
+  expanded_search_yaw_deg: 20.0
+  expanded_search_yaw_step_deg: 2.0
+
+  # 当前 AMCL 若已偏出 ±0.35m，不盲目扩大成全场搜索。程序改用最近一次
+  # scan-map 验证通过的“地图位姿 + 连续 odom”预测当前位置，再复用上面两级
+  # 小范围搜索。锚点过旧或它与当前 AMCL 分歧过大时仍拒绝自动写入。
+  anchor_max_age_s: 120.0
+  anchor_max_disagreement_m: 0.85
+  anchor_max_disagreement_yaw_deg: 30.0
+
+  # 每轮粗搜索后的精细搜索。
+  fine_search_xy_m: 0.03
+  fine_search_xy_step_m: 0.005
+  fine_search_yaw_deg: 2.0
+  fine_search_yaw_step_deg: 0.5
+
+  # 向 AMCL 写入候选时使用的小范围协方差，以及写入后的强制验证。
+  initial_covariance_xy_m: 0.03
+  initial_covariance_yaw_deg: 2.0
+  nomotion_update_count: 3
+  verification_scan_count: 3
+  verification_timeout_s: 3.0
+
+  # 普通目标的所有有界重试耗尽、但定位仍被证明正确时，固定为自动放弃该点继续比赛。
+  # 这是程序行为，不再保留一个只能写 true 的冗余开关。只有定位、真实碰撞保护
+  # 或最终返航无法保证时才安全停机。

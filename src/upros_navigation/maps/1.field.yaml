@@ -1,0 +1,45 @@
+# 自动场地坐标识别报告；由 restaurant_field_frame_aligner.py 生成。
+version: 2
+status: accepted
+map_frame: map
+field_frame: field
+source_assets:
+  map_yaml: 1.yaml
+  map_yaml_sha256: 5bf520b27b19834ac7795300eb67910daf02972535dbe6817622a601417d9a98
+  map_image: 1.pgm
+  map_image_sha256: f328da4ba61e4a6c11bb8aa5e73de3c1a96bb8ea8a9b497dd816e3a47ed2f649
+generation:
+  algorithm: outer_wall_orthogonal_v2
+  generated_at_utc: "2026-07-26T04:28:01Z"
+  parameters_sha256: 01b6e1ef391391d5593554a6c17e5c28738acfcd8e7ab5bf4272f2be18a2e735
+  parameters: {"angle_search_degrees":15.0,"angle_step_degrees":0.1,"base_frame":"base_footprint","expected_start_x_field":2.75,"expected_start_y_field":0.4,"expected_start_yaw_field":3.141592653589793,"field_frame":"field","field_size_x_m":3.0,"field_size_y_m":3.0,"hough_top_bin_count":10,"map_frame":"map","max_origin_model_error_m":0.075,"max_raw_orthogonality_error_degrees":5.0,"max_yaw_model_error_degrees":15.0,"maximum_occupied_points":20000,"minimum_occupied_cells":100,"minimum_side_support_cells":8,"occupied_threshold":65,"side_length_tolerance_m":0.2,"start_reference_map":{"x":0.0,"y":0.0,"yaw":0.0},"start_reference_source":"configured_fallback"}
+coordinate_definition:
+  origin: start_pose_inferred_outer_corner
+  x_axis_endpoint: [3.0, 0.0]
+  y_axis_endpoint: [0.0, 3.0]
+  opposite_corner: [3.0, 3.0]
+field_origin_in_map: {x: 2.800000, y: 0.450000, yaw: -3.141592654}
+field_size_m: {x: 3.000000, y: 3.000000}
+measured_size_m: {x: 3.000000, y: 3.000000}
+raw_wall_yaw_rad: {x: -3.141592654, y: -1.570796327}
+corrected_wall_yaw_rad: {x: -3.141592654, y: -1.570796327}
+raw_orthogonality_error_degrees: 0.000000
+map_resolution_m: 0.050000
+occupied_cell_count: 478
+quality:
+  acceptance_limits:
+    side_length_tolerance_m: 0.200000
+    max_origin_model_error_m: 0.075000
+    max_yaw_model_error_degrees: 15.000000
+    max_raw_orthogonality_error_degrees: 5.000000
+  origin_to_start_distance_m: 2.835930
+  model_corner_distance_m: 0.070711
+  start_model_origin_error_m: 0.070711
+  start_model_yaw_error_degrees: 0.000000
+  handedness: 1.000000
+  reasons: []
+detected_corners_map:
+  - {index: 0, x: 2.800000, y: 0.450000}
+  - {index: 1, x: 2.800000, y: -2.550000}
+  - {index: 2, x: -0.200000, y: 0.450000}
+  - {index: 3, x: -0.200000, y: -2.550000}

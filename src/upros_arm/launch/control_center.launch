@@ -1,0 +1,45 @@
+<launch>
+    <node pkg="upros_arm" type="upros_arm_control" name="upros_arm_control" output="screen">
+      <param name="servo_bias_1" value="0" type="int"/>
+      <param name="servo_bias_2" value="50" type="int"/>
+      <param name="servo_bias_3" value="20" type="int"/>
+      <param name="servo_bias_4" value="-10" type="int"/>
+      <param name="servo_bias_5" value="0" type="int"/>
+      <param name="servo_bias_6" value="0" type="int"/>
+      <!-- 单位为 0.1 度；正式比赛前按实物机械限位收紧。 -->
+      <param name="servo_min_angle_1" value="-1350" type="int"/>
+      <param name="servo_max_angle_1" value="1350" type="int"/>
+      <param name="servo_min_angle_2" value="-1350" type="int"/>
+      <param name="servo_max_angle_2" value="1350" type="int"/>
+      <param name="servo_min_angle_3" value="-1350" type="int"/>
+      <param name="servo_max_angle_3" value="1350" type="int"/>
+      <param name="servo_min_angle_4" value="-1350" type="int"/>
+      <param name="servo_max_angle_4" value="1350" type="int"/>
+      <param name="servo_min_angle_5" value="-1500" type="int"/>
+      <param name="servo_max_angle_5" value="1500" type="int"/>
+      <param name="servo_min_angle_6" value="-600" type="int"/>
+      <param name="servo_max_angle_6" value="600" type="int"/>
+      <!-- 所有整臂/单舵机服务都必须收到新的到位反馈才返回。单位均为 0.1 度。 -->
+      <param name="command_feedback_stable_samples" value="1" type="int"/>
+      <!-- 20 秒是服务故障窗口，不替代到位反馈。 -->
+      <param name="command_feedback_timeout_s" value="20.0" type="double"/>
+      <param name="command_feedback_max_age_s" value="0.5" type="double"/>
+      <!-- 反馈在 1.5 秒内不足 0.5 度进展时，只重发当前目标，绝不前进到下一条。 -->
+      <param name="command_feedback_retry_count" value="2" type="int"/>
+      <param name="command_feedback_retry_interval_s" value="1.5" type="double"/>
+      <param name="command_feedback_retry_min_progress" value="5" type="int"/>
+      <param name="command_feedback_tolerance_servo_1" value="30" type="int"/>
+      <!-- 完整动作实测 2/3 号稳定误差达到 6.5/5.5 度，使用 7/6 度窗口；4 号保持 5 度。 -->
+      <param name="command_feedback_tolerance_servo_2" value="70" type="int"/>
+      <param name="command_feedback_tolerance_servo_3" value="60" type="int"/>
+      <param name="command_feedback_tolerance_servo_4" value="50" type="int"/>
+      <param name="command_feedback_tolerance_servo_5" value="30" type="int"/>
+      <param name="command_feedback_tolerance_servo_6" value="50" type="int"/>
+      <!-- release_service 必须看到 6 号舵机实际开到至少 55 度并稳定 3 帧才返回。 -->
+      <param name="release_open_feedback_threshold" value="550" type="int"/>
+      <param name="release_feedback_stable_samples" value="3" type="int"/>
+      <param name="release_feedback_timeout_s" value="3.0" type="double"/>
+      <param name="release_feedback_max_age_s" value="0.5" type="double"/>
+      <param name="servo_feedback_topic" value="/servo_positions" type="string"/>
+    </node>    
+</launch>

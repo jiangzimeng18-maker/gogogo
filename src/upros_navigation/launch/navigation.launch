@@ -1,0 +1,44 @@
+<launch>
+
+  <param name="use_sim_time" value="false" />
+
+  <arg name="map_name" />
+  <arg name="initial_pose_x" default="0.0"/>
+  <arg name="initial_pose_y" default="0.0"/>
+  <arg name="initial_pose_yaw" default="0.0"/>
+
+  <node pkg="upros_lidar_filter" type="blob_lidar_filter" name="blob_lidar_filter" output="screen">
+    <param name="input_topic" value="/scan"/>
+    <param name="output_topic" value="/scan_filtered"/>
+    <param name="min_range_m" value="0.25"/>
+    <!-- 3m 场地最远角点小于 4.3m；过滤场外远距离回波，减少对称假匹配。 -->
+    <param name="max_range_m" value="4.5"/>
+    <param name="isolation_threshold_m" value="0.05"/>
+    <!--
+      蓝海雷达一圈约 96ms，消息时间戳位于扫描起点。/imu/data 实测约 200Hz，
+      z 角速度与 ROS 正转向同号。过滤器按每束采样时刻积分旋转并重采样到扫描
+      中点；这里只补旋转，不补平移。原始 /scan 保持不变供日志对照。
+    -->
+    <param name="use_scan_midpoint_stamp" value="true"/>
+    <param name="use_imu_rotation_compensation" value="true"/>
+    <param name="imu_topic" value="/imu/data"/>
+    <param name="expected_imu_frame" value="imu_link"/>
+    <param name="imu_yaw_sign" value="1.0"/>
+    <!-- 弱电脑实测偶发 51～76ms 调度空洞：先等 IMU 队列追上，再只允许
+         80ms 内插值；超过 80ms 仍按真实断流丢帧。 -->
+    <param name="imu_max_gap_s" value="0.08"/>
+    <param name="imu_max_extrapolation_s" value="0.02"/>
+    <param name="imu_scan_wait_timeout_s" value="0.12"/>
+  </node>
+
+  <node name="map_server" pkg="map_server" type="map_server" args="$(find upros_navigation)/maps/$(arg map_name)"/>
+
+  <include file="$(find upros_navigation)/launch/include/amcl.launch.xml">
+    <arg name="initial_pose_x" value="$(arg initial_pose_x)"/>
+    <arg name="initial_pose_y" value="$(arg initial_pose_y)"/>
+    <arg name="initial_pose_yaw" value="$(arg initial_pose_yaw)"/>
+  </include>
+
+  <include file="$(find upros_navigation)/launch/include/move_base.launch.xml" />
+
+</launch>

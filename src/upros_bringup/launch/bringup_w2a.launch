@@ -1,0 +1,79 @@
+<launch>
+    <!-- 当前比赛默认按导航点和机械臂 YAML 直接执行；相机必须显式开启。 -->
+    <arg name="start_lidar" default="true"/>
+    <arg name="start_camera" default="false"/>
+    <arg name="start_arm" default="true"/>
+
+    <!-- 机器人通信节点 -->
+    <node name="zoo_driver" pkg="zoo_bringup" type="zoo_driver" output="screen">
+        <rosparam file="$(find zoo_bringup)/params/base_params_with_imu_w2a.yaml" command="load"/>
+        <param name="chassis_type" type="int" value="3"/>
+    </node>
+
+    <!-- 机器人模型加载 -->
+    <param name="robot_description" command="$(find xacro)/xacro '$(find zoo_description)/urdf/w2a.urdf'"/>
+
+    <!-- 依据模型发布TF变换 -->
+    <!-- 底盘驱动不发布 /joint_states；以零位姿发布两个轮关节，保证 RViz 模型 TF 完整。 -->
+    <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher">
+        <param name="rate" value="10.0"/>
+    </node>
+
+    <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher">
+        <param name="rate" value="40.0"/>
+    </node>
+
+    <!-- 激光雷达驱动 -->
+    <group if="$(arg start_lidar)">
+        <include file="$(find bluesea2)/launch/lidar_e200_w2a.launch" />
+    </group>
+
+    <!--imu驱动 -->
+    <include file="$(find handsfree_ros_imu)/launch/imu_all.launch" />
+
+    <!--相机驱动 -->
+    <group if="$(arg start_camera)">
+        <include file="$(find orbbec_camera)/launch/dabai_dcw2.launch">
+            <!-- AprilTag 只需要图像与相机信息，不生成高负载点云。 -->
+            <arg name="enable_point_cloud" value="false"/>
+            <arg name="enable_colored_point_cloud" value="false"/>
+        </include>
+    </group>
+
+    <!--机械臂驱动 -->
+    <group if="$(arg start_arm)">
+        <include file="$(find upros_arm)/launch/control_center.launch" />
+    </group>
+
+    <!-- base_footprint -> base_link 已由 URDF 固定关节和 robot_state_publisher 唯一发布。 -->
+
+    <!-- tf静态变换-激光雷达-->
+    <group if="$(arg start_lidar)">
+        <node pkg="tf" type="static_transform_publisher" name="base_link_to_laser_link" args="0 0 0.1 0 0 0 base_link laser_link 100"/>
+    </group>
+
+    <!-- tf静态变换-imu -->
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_imu_link" args="0 0 0 0 0 0 base_link imu_link 100"/>
+
+    <!-- tf静态变换-机体到机械臂基座标系 -->
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_arm_base_link" args="0.0 0.0 0.1704 0 0 0 base_link arm_base_link 100" />
+
+    <!-- tf静态变换-深度相机；相机关闭时不保留容易误解的空 camera_link。 -->
+    <group if="$(arg start_camera)">
+        <node pkg="tf" type="static_transform_publisher" name="base_link_to_camera_link" args="0.142 0.00 0.10 0 0 0 base_link camera_link 100" />
+    </group>
+
+    <!-- tf静态变换-超声波传感器，构型不同，位置不同；1、2、3分别对应左、中、右 -->
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_ulsensor1" args="0.11 0 0.11 0.785 0 0  base_link ul_sensor1  100"/>
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_ulsensor2" args="0.142 0.0 0 0 0 0  base_link ul_sensor2  100"/>
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_ulsensor3" args="0.11 0 0.11 -0.785 0 0  base_link ul_sensor3  100"/>
+
+    <!-- tf静态变换-TOF传感器，构型不同，位置不同；1、2、3分别对应左、中、右 -->
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_tof1" args="0.11 0 0.11 0.785 0 0  base_link tof1  100"/>
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_tof2" args="0.142 0.0 0 0 0 0  base_link tof2  100"/>
+    <node pkg="tf" type="static_transform_publisher" name="base_link_to_tof3" args="0.11 0 0.11 -0.785 0 0  base_link tof3  100"/>
+
+    <!--加载robot_pose_ekf节点-->
+    <include file="$(find upros_odometry)/launch/robot_pose_ekf.launch" />
+
+</launch>

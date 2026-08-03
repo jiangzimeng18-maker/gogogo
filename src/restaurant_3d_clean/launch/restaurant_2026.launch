@@ -1,0 +1,150 @@
+<launch>
+  <arg name="start_stack" default="true"/>
+  <!-- 完整比赛默认启动视觉链；无视觉只允许由统一启动器显式排障关闭。 -->
+  <arg name="start_camera" default="true"/>
+  <arg name="start_apriltag" default="true"/>
+  <arg name="start_image_proc" default="true"/>
+  <arg name="use_vision_alignment" default="true"/>
+  <arg name="map_name"/>
+  <arg name="field_alignment_report_name" default="restaurant_2026.field.yaml"/>
+  <arg name="start_rviz" default="true"/>
+  <arg name="enable_route_markers" default="true"/>
+  <arg name="camera_name" default="/camera/color"/>
+  <arg name="image_topic" default="image_rect_color"/>
+  <arg name="tag_node_name" default="restaurant_apriltag"/>
+  <arg name="confirm_route" default="false"/>
+  <arg name="auto_start" default="false"/>
+  <!-- 必须由启动脚本根据已验证 sidecar 与路线起点计算，禁止静默使用 0,0,0。 -->
+  <arg name="initial_pose_x"/>
+  <arg name="initial_pose_y"/>
+  <arg name="initial_pose_yaw"/>
+  <arg name="enable_run_logging" default="true"/>
+  <!-- 由统一启动器在 roslaunch 前原子分配，CSV 与原始 rosbag 共用此目录。 -->
+  <arg name="run_log_dir"/>
+  <arg name="enable_position_stream" default="true"/>
+  <arg name="enable_trajectory_image" default="true"/>
+
+  <group if="$(arg start_stack)">
+    <include file="$(find upros_bringup)/launch/bringup_w2a.launch">
+      <arg name="start_camera" value="$(arg start_camera)"/>
+      <arg name="start_arm" value="true"/>
+    </include>
+    <include file="$(find upros_navigation)/launch/navigation.launch">
+      <arg name="map_name" value="$(arg map_name)"/>
+      <arg name="initial_pose_x" value="$(arg initial_pose_x)"/>
+      <arg name="initial_pose_y" value="$(arg initial_pose_y)"/>
+      <arg name="initial_pose_yaw" value="$(arg initial_pose_yaw)"/>
+    </include>
+  </group>
+
+  <!-- 正式运行只允许哈希匹配的 sidecar 发布唯一 map -> field，禁止在线另算一套。 -->
+  <node pkg="restaurant_3d_clean" type="restaurant_field_frame_publisher.py"
+        name="restaurant_field_frame_publisher" output="screen" required="true">
+    <param name="map_file"
+           value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="report_file"
+           value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="alignment_config_file"
+           value="$(find restaurant_3d_clean)/config/field_frame_alignment.yaml"/>
+  </node>
+
+  <group if="$(arg start_rviz)">
+    <!-- 有视觉时加载带左下角检测图和 field 红线的专用配置；显式无视觉
+         排障仍使用基础导航配置，避免空图像 topic 把 RViz 状态标红。 -->
+    <group if="$(arg start_apriltag)">
+      <include file="$(find upros_navigation)/launch/view_nav.launch">
+        <arg name="rviz_config"
+             value="$(find restaurant_3d_clean)/rviz/restaurant_full.rviz"/>
+      </include>
+      <node pkg="restaurant_3d_clean" type="restaurant_tag_rviz_publisher.py"
+            name="restaurant_tag_rviz_publisher" output="screen">
+        <param name="target_frame" value="field"/>
+        <param name="detections_topic" value="/tag_detections"/>
+        <param name="marker_topic" value="/restaurant_vision/tag_markers"/>
+        <param name="outer_to_detection_size_scale" value="1.5"/>
+        <param name="default_outer_size_m" value="0.05"/>
+        <param name="marker_lifetime_s" value="0.60"/>
+      </node>
+    </group>
+    <group unless="$(arg start_apriltag)">
+      <include file="$(find upros_navigation)/launch/view_nav.launch"/>
+    </group>
+  </group>
+
+  <group if="$(arg start_apriltag)">
+    <!-- AprilTag 的 image_rect 输入必须使用校正图像，不能把 image_raw 冒充 rectified。 -->
+    <node if="$(arg start_image_proc)" pkg="image_proc" type="image_proc"
+          name="restaurant_color_image_proc" ns="$(arg camera_name)" output="screen"/>
+    <node pkg="apriltag_ros" type="apriltag_ros_continuous_node" name="$(arg tag_node_name)" clear_params="true" output="screen">
+      <rosparam command="load" file="$(find upros_arm)/config/settings.yaml"/>
+      <rosparam command="load" file="$(find restaurant_3d_clean)/config/tags_2026.yaml"/>
+      <remap from="image_rect" to="$(arg camera_name)/$(arg image_topic)"/>
+      <remap from="camera_info" to="$(arg camera_name)/camera_info"/>
+      <!-- RViz 开启时直接复用检测器的角点框和 ID 标注，不重复运行识别。 -->
+      <param name="publish_tag_detections_image" type="bool" value="$(arg start_rviz)"/>
+    </node>
+  </group>
+
+  <node if="$(arg enable_run_logging)" pkg="restaurant_3d_clean"
+        type="restaurant_run_logger.py" name="restaurant_run_logger" output="screen">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/run_logging_2026.yaml"/>
+    <param name="run_mode" value="full_task"/>
+    <param name="run_dir" value="$(arg run_log_dir)"/>
+    <param name="map_file" value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="field_report_file"
+           value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="route_config_file"
+           value="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+  </node>
+
+  <!-- 保存定位突跳定因所需的原始 scan、轮速、AMCL 粒子和 map->odom TF。
+       关闭压缩以降低弱电脑 CPU；64MB 缓冲限制额外内存。记录器异常退出时
+       required 会安全关闭本次 launch，避免没有证据地继续比赛。 -->
+  <node if="$(arg enable_run_logging)" pkg="rosbag" type="record"
+        name="restaurant_navigation_rosbag_recorder" output="screen" required="true"
+        args="--buffsize=64 --chunksize=768 -O $(arg run_log_dir)/navigation_diagnostics.bag /scan /scan_filtered /imu/data /wheel_odom /robot_pose_ekf/odom_combined /amcl_pose /particlecloud /initialpose /tf /tf_static /cmd_vel /move_base/status /move_base/feedback /move_base/result /rosout_agg"/>
+
+  <node if="$(arg enable_position_stream)" pkg="restaurant_3d_clean"
+        type="restaurant_field_position_publisher.py"
+        name="restaurant_field_position_publisher" output="screen">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="publish_hz" value="5.0"/>
+    <param name="max_tf_age_s" value="1.0"/>
+    <param name="position_topic" value="/restaurant_navigation/field_position"/>
+  </node>
+
+  <node if="$(arg enable_trajectory_image)" pkg="restaurant_3d_clean"
+        type="restaurant_trajectory_image_recorder.py"
+        name="restaurant_trajectory_image_recorder" output="screen">
+    <param name="position_topic" value="/restaurant_navigation/field_position"/>
+    <param name="event_topic" value="/restaurant_run/event"/>
+    <param name="map_file" value="$(find upros_navigation)/maps/$(arg map_name)"/>
+    <param name="field_report"
+           value="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="plot_script" value="$(find restaurant_3d_clean)/scripts/plot_trajectory_on_map.py"/>
+    <param name="output_root" value="$(find restaurant_3d_clean)/../../logs/restaurant_trajectory_images"/>
+    <param name="terminal_grace_s" value="0.6"/>
+    <param name="max_source_age_s" value="1.0"/>
+  </node>
+
+  <node if="$(arg enable_route_markers)" pkg="restaurant_3d_clean"
+        type="restaurant_route_marker_publisher.py"
+        name="restaurant_route_marker_publisher" output="screen">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+  </node>
+
+  <node pkg="restaurant_3d_clean" type="restaurant_2026_node" name="restaurant_2026"
+        output="screen" required="false">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/restaurant_2026.yaml"/>
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/navigation_route_2026.yaml"/>
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/localization_recovery_2026.yaml"/>
+    <rosparam command="load" file="$(find upros_navigation)/maps/$(arg field_alignment_report_name)"/>
+    <param name="route_confirmed" value="$(arg confirm_route)"/>
+    <param name="auto_start" value="$(arg auto_start)"/>
+    <param name="use_vision_alignment" value="$(arg use_vision_alignment)"/>
+  </node>
+</launch>

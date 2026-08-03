@@ -1,0 +1,51 @@
+# 2026 餐厅 3D 清洁赛场的手工几何地图真值。
+#
+# 修改尺寸后不要手工编辑 restaurant_2026.pgm/.yaml/.field.yaml；请重新运行：
+#   python3 src/restaurant_3d_clean/scripts/generate_manual_field_map.py
+#
+# 坐标统一为 field：左下角 (0,0)，向右 +x，向上 +y，单位均为米。
+version: 1
+
+map:
+  # 1cm/格；3m 场地加四周各 0.5m 未知区后，图像为 400×400。
+  resolution_m: 0.01
+  margin_m: 0.50
+  unknown_value: 205
+  free_value: 254
+  occupied_value: 0
+  occupied_thresh: 0.65
+  free_thresh: 0.196
+
+field:
+  size_x_m: 3.00
+  size_y_m: 3.00
+
+obstacles:
+  # 3m 尺寸按外围挡板内沿计算，板体画在可用场地外侧。
+  board_thickness_m: 0.04
+
+  # 走廊上沿挡板：从 (1.00,0.80) 延伸到 (3.00,0.80)。
+  corridor_board:
+    min_x_m: 1.00
+    max_x_m: 3.00
+    center_y_m: 0.80
+
+  # 餐桌占地矩形。
+  table:
+    min_x_m: 1.00
+    max_x_m: 1.40
+    min_y_m: 1.80
+    max_y_m: 2.10
+
+  # 垃圾桶按直径 0.20m 的圆柱投影绘制。
+  trash_bin:
+    center_x_m: 1.50
+    center_y_m: 1.95
+    radius_m: 0.10
+
+quality_limits:
+  # 手工几何本身严格正交；以下门限只约束生成资产，不代表实物测量误差。
+  side_length_tolerance_m: 0.01
+  max_origin_model_error_m: 0.01
+  max_yaw_model_error_degrees: 0.10
+  max_raw_orthogonality_error_degrees: 0.10

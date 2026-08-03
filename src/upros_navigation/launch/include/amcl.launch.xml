@@ -1,0 +1,66 @@
+<launch>
+    <!-- 使用map的文件而不是topic-->
+    <arg name="use_map_topic" default="false"/>
+    <arg name="scan_topic" default="scan_filtered"/>
+    <arg name="initial_pose_x" default="0.0"/>
+    <arg name="initial_pose_y" default="0.0"/>
+    <arg name="initial_pose_yaw" default="0.0"/>
+
+
+    <node pkg="amcl" type="amcl" name="amcl" clear_params="true">
+
+      <param name="use_map_topic" value="$(arg use_map_topic)"/>
+
+      <param name="odom_frame_id" value="odom_combined"/>
+      <param name="base_frame_id" value="base_footprint"/>
+      <param name="global_frame_id" value="map"/>
+      <!-- ROS1 AMCL 固定订阅名为 scan 的话题，不读取 scan_topic 参数，必须显式重映射。 -->
+      <remap from="scan" to="$(arg scan_topic)"/>
+      <param name="initial_pose_x" value="$(arg initial_pose_x)"/>
+      <param name="initial_pose_y" value="$(arg initial_pose_y)"/>
+      <param name="initial_pose_a" value="$(arg initial_pose_yaw)"/>
+      <param name="initial_cov_xx" value="0.04"/>
+      <param name="initial_cov_yy" value="0.04"/>
+      <param name="initial_cov_aa" value="0.0685"/>
+
+      <param name="min_particles"             value="500"/>
+      <param name="max_particles"             value="2000"/>
+      <param name="kld_err"                   value="0.05"/>
+      <param name="kld_z"                     value="0.99"/>
+      <!-- 3m 小场地需要在动作点前连续、小步地吸收雷达修正，避免累计 20cm/11.5° 后突变。 -->
+      <param name="update_min_d"              value="0.05"/>
+      <param name="update_min_a"              value="0.05"/>
+      <param name="resample_interval"         value="1"/>
+      <param name="transform_tolerance"       value="0.5"/>
+      <!-- 比赛已知起点且场地高度对称：禁用随机全局粒子注入，避免局部不匹配时
+           突然跳到另一组对称解；真正搬车后必须由标定/2D Pose Estimate 重定位。 -->
+      <param name="recovery_alpha_slow"       value="0.0"/>
+      <param name="recovery_alpha_fast"       value="0.0"/>
+
+      <param name="odom_model_type" value="diff"/>
+
+      <!-- 5Hz 粒子云足够与导航日志对齐，同时减轻 RViz 与 rosbag 负载。 -->
+      <param name="gui_publish_rate" value="5.0"/>
+
+      <param name="odom_alpha1" value="0.2"/>
+      <param name="odom_alpha2" value="0.2"/>
+      <param name="odom_alpha3" value="0.2"/>
+      <param name="odom_alpha4" value="0.2"/>
+      <param name="odom_alpha5" value="0.2"/>
+
+      <!-- 约 120 束对应 360° 每 3° 一束，比旧 60 束更能区分 3m 对称场地；
+           有效量程与上游过滤器同为 4.5m，不再让 20m 场外数据参与匹配。 -->
+      <param name="laser_max_beams" value="120"/>
+      <param name="laser_max_range" value="4.5"/>
+      <param name="laser_z_hit" value="0.95"/>
+      <param name="laser_z_short" value="0.1"/>
+      <param name="laser_z_max" value="0.05"/>
+      <param name="laser_z_rand" value="0.05"/>
+      <param name="laser_sigma_hit" value="0.15"/>
+      <param name="laser_lambda_short" value="0.1"/>
+      <!-- 只在距已知障碍 0.5m 内保留有区分度的似然场，降低远处错误墙线吸引。 -->
+      <param name="laser_likelihood_max_dist" value="0.5"/>
+      <param name="laser_model_type" value="likelihood_field"/>
+
+    </node>
+</launch>

@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>upros_bringup</name>
+  <version>0.0.0</version>
+  <description>Complete W2A hardware bringup used by the restaurant task.</description>
+
+  <maintainer email="songg@todo.todo">songg</maintainer>
+  <license>TODO</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <exec_depend>bluesea2</exec_depend>
+  <exec_depend>handsfree_ros_imu</exec_depend>
+  <exec_depend>joint_state_publisher</exec_depend>
+  <exec_depend>orbbec_camera</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>tf</exec_depend>
+  <exec_depend>upros_arm</exec_depend>
+  <exec_depend>upros_odometry</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>zoo_bringup</exec_depend>
+  <exec_depend>zoo_description</exec_depend>
+
+  <export/>
+</package>

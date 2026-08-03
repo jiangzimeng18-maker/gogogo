@@ -1,0 +1,58 @@
+<launch>
+  <!-- 独立视觉抓取：不启动 map_server、AMCL、move_base、RViz 或整场路线。
+       常规模式保留两次人工确认；one_shot 模式按 Tag 1/2 自动选目标并完成即退出。 -->
+  <arg name="object_type" default="trash"/>
+  <arg name="tag_id" default="2"/>
+  <arg name="output_dir"/>
+  <arg name="auto_start" default="false"/>
+  <arg name="arm_only" default="false"/>
+  <arg name="auto_detect_object" default="false"/>
+  <arg name="one_shot" default="false"/>
+  <arg name="target_warmup_timeout_s" default="30.0"/>
+  <arg name="target_selection_timeout_s" default="20.0"/>
+  <arg name="target_selection_frames" default="4"/>
+  <arg name="camera_name" default="/camera/color"/>
+  <arg name="image_topic" default="image_rect_color"/>
+  <arg name="start_lidar" default="false"/>
+  <arg name="use_scan_safety" default="false"/>
+
+  <!-- 独立专项只复用底盘轮式里程计、相机、机械臂和固定 TF；不启动雷达。 -->
+  <include file="$(find upros_bringup)/launch/bringup_w2a.launch">
+    <arg name="start_lidar" value="$(arg start_lidar)"/>
+    <arg name="start_camera" value="true"/>
+    <arg name="start_arm" value="true"/>
+  </include>
+
+  <node pkg="image_proc" type="image_proc" name="restaurant_color_image_proc"
+        ns="$(arg camera_name)" output="screen"/>
+
+  <node pkg="apriltag_ros" type="apriltag_ros_continuous_node"
+        name="restaurant_apriltag" clear_params="true" output="screen">
+    <rosparam command="load" file="$(find upros_arm)/config/settings.yaml"/>
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/tags_2026.yaml"/>
+    <remap from="image_rect" to="$(arg camera_name)/$(arg image_topic)"/>
+    <remap from="camera_info" to="$(arg camera_name)/camera_info"/>
+    <param name="publish_tag_detections_image" type="bool" value="false"/>
+  </node>
+
+  <!-- 常规模式故障后保持在线；one_shot 中 required=true，节点结束时关闭全部硬件。 -->
+  <node pkg="restaurant_3d_clean" type="vision_guided_pick.py"
+        name="restaurant_vision_guided_pick" output="screen"
+        required="$(arg one_shot)">
+    <rosparam command="load" file="$(find restaurant_3d_clean)/config/restaurant_2026.yaml"/>
+    <param name="object_type" value="$(arg object_type)"/>
+    <param name="tag_id" value="$(arg tag_id)"/>
+    <param name="output_dir" value="$(arg output_dir)"/>
+    <param name="auto_start" value="$(arg auto_start)"/>
+    <param name="arm_only" value="$(arg arm_only)"/>
+    <param name="auto_detect_object" value="$(arg auto_detect_object)"/>
+    <param name="one_shot" value="$(arg one_shot)"/>
+    <param name="use_scan_safety" value="$(arg use_scan_safety)"/>
+    <param name="vision_one_shot_warmup_timeout_s"
+           value="$(arg target_warmup_timeout_s)"/>
+    <param name="vision_one_shot_target_timeout_s"
+           value="$(arg target_selection_timeout_s)"/>
+    <param name="vision_one_shot_target_frames"
+           value="$(arg target_selection_frames)"/>
+  </node>
+</launch>
